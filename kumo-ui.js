@@ -98,17 +98,7 @@
 
     if (selected) chip('kumoModelChip', 'Selected', 'ok');
     else chip('kumoModelChip', installedModels.length ? 'Choose model' : 'No models', '');
-
-    if (window.SBModels && window.SBModels.setLocal) {
-      window.SBModels.setLocal(selected ? [{
-        id: 'kumo::' + selected.variant,
-        label: selected.label || ('Kumo ' + selected.variant),
-        provider: 'Kumo · local',
-        variant: selected.variant,
-        images: false,
-        local: true
-      }] : []);
-    }
+    // Kumo stays behind the scenes: it runs via /predict, never as a chat model.
   }
 
   function syncInstallStatus() {
@@ -315,9 +305,7 @@
     function commandFor(raw) {
       var slash = raw.match(/^\/(predict|yoink)\s+([A-Za-z0-9.^_-]+)\s*$/);
       if (slash) return { kind: slash[1].toLowerCase(), ticker: slash[2].toUpperCase() };
-      var current = window.SBModels && window.SBModels.current ? window.SBModels.current() : null;
-      var ticker = current && current.local ? raw.match(/^([A-Za-z0-9.^_-]+)$/) : null;
-      return ticker ? { kind: 'predict', ticker: ticker[1].toUpperCase() } : null;
+      return null;
     }
 
     input.addEventListener('keydown', function (event) {

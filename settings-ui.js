@@ -205,6 +205,69 @@
     try { localStorage.setItem(LS_PROVIDERS, JSON.stringify({ list: store })); } catch (e) {}
   }
 
+  /* ---------- provider traffic goes through the local backend ----------
+     Browser CORS blocks direct calls to provider APIs (and this app can run
+     from hosted previews), so any fetch aimed at a provider base URL is
+     forwarded by the backend on this PC and the answer handed back as a
+     normal Response. Falls back to a direct fetch if the backend is down. */
+
+  function backendBase() {
+    try {
+      var saved = JSON.parse(localStorage.getItem('stonkbot.kumo.v2') || 'null');
+      if (saved && saved.backendUrl) return String(saved.backendUrl).replace(/\/+$/, '');
+    } catch (e) {}
+    return 'http://127.0.0.1:8000';
+  }
+
+  function isProviderUrl(url) {
+    if (!url) return false;
+    return store.some(function (p) {
+      var b = String(p.base || '').replace(/\/+$/, '');
+      return !!b && (url === b || url.indexOf(b + '/') === 0 || url.indexOf(b + '?') === 0);
+    });
+  }
+
+  (function installProxy() {
+    if (window.__SBProxy) return;
+    window.__SBProxy = true;
+    var nativeFetch = window.fetch;
+    window.fetch = function (input, init) {
+      var url = typeof input === 'string' ? input : (input && input.url) || '';
+      if (!isProviderUrl(url)) return nativeFetch(input, init);
+      try {
+        var headers = {};
+        var raw = (init && init.headers) || (input && input.headers);
+        if (raw && typeof raw.forEach === 'function') {
+          raw.forEach(function (v, k) { headers[k] = v; });
+        } else if (raw) {
+          Object.keys(raw).forEach(function (k) { headers[k] = raw[k]; });
+        }
+        var body = init ? init.body : undefined;
+        var payload = {
+          method: (init && init.method) || (input && input.method) || 'GET',
+          url: url,
+          headers: headers
+        };
+        if (body !== undefined && body !== null) payload.body = body;
+        return nativeFetch(backendBase() + '/api/proxy', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        }).then(function (res) { return res.json(); })
+          .then(function (data) {
+            if (data.ok === false) throw new Error(data.error || 'backend proxy failed');
+            var hdrs = new Headers(data.headers || {});
+            return new Response(data.text || '', { status: data.status || 200, headers: hdrs });
+          })
+          .catch(function (err) {
+            return nativeFetch(input, init);
+          });
+      } catch (err) {
+        return nativeFetch(input, init);
+      }
+    };
+  })();
+
   function providerSubtitle(p) {
     return p.live ? 'Gemini Native · Google AI API' : formatLabel(p.format);
   }

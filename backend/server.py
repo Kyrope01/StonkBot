@@ -667,6 +667,51 @@ class Handler(BaseHTTPRequestHandler):
                     target = target.with_name(stem + ".json")
                 target.write_text(json.dumps(payload, indent=2))
                 return self._send(200, {"ok": True, "path": str(target)})
+            if path == "/api/proxy":
+                # Browser CORS blocks direct calls to provider APIs - the
+                # backend forwards them from this PC instead.
+                target = body.get("url") or ""
+                if not target.startswith("http://") and not target.startswith("https://"):
+                    return self._send(400, {"ok": False, "error": "bad url"})
+                method = (body.get("method") or "POST").upper()
+                headers = body.get("headers") or {}
+                payload = body.get("body")
+                data = None
+                if payload is not None:
+                    if isinstance(payload, str):
+                        data = payload.encode("utf-8")
+                    else:
+                        data = json.dumps(payload).encode("utf-8")
+                    if method == "GET":
+                        data = None
+                req = urllib.request.Request(target, data=data, method=method)
+                for name, value in headers.items():
+                    if str(name).lower() in ("host", "content-length", "connection"):
+                        continue
+                    req.add_header(str(name), str(value))
+                if data is not None and "Content-Type" not in headers:
+                    req.add_header("Content-Type", "application/json")
+                try:
+                    with urllib.request.urlopen(req, timeout=180) as resp:
+                        raw = resp.read()
+                        out_headers = {}
+                        for name in ("Content-Type", "Cache-Control"):
+                            val = resp.headers.get(name)
+                            if val:
+                                out_headers[name] = val
+                        return self._send(200, {
+                            "ok": True, "status": resp.status,
+                            "headers": out_headers, "text": raw.decode("utf-8", "replace")
+                        })
+                except urllib.error.HTTPError as e:
+                    detail = e.read().decode("utf-8", "replace")
+                    return self._send(200, {
+                        "ok": True, "status": e.code,
+                        "headers": {"Content-Type": e.headers.get("Content-Type", "text/plain")},
+                        "text": detail
+                    })
+                except Exception as e:
+                    return self._send(200, {"ok": False, "error": str(e)})
             if path == "/api/yoink":
                 ticker = body.get("ticker") or "RELIANCE.NS"
                 folder = body.get("folder") or cfg["storage_dir"]
