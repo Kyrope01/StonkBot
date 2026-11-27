@@ -199,8 +199,9 @@
       p.builtin = p.id === 'google';
       if (!Array.isArray(p.models)) p.models = [];
       p.models.forEach(function (m) {
-        // Older saved providers had no checkbox state; keep those models visible.
-        if (typeof m.checked !== 'boolean') m.checked = true;
+        // Older versions showed every fetched model. Default legacy entries to
+        // unchecked so a large catalog does not flood the chat picker.
+        if (typeof m.checked !== 'boolean') m.checked = false;
         m.reasoning = !!m.reasoning;
         m.images = !!m.images;
         if (!m.thinking) m.thinking = m.reasoning ? 'medium' : 'off';
