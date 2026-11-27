@@ -50,9 +50,17 @@
     return r;
   }
 
+  function isArenaPreview() {
+    return /\.e2b\.app$/i.test((window.location && window.location.hostname) || '');
+  }
+
+  function backendBase() {
+    return isArenaPreview() ? '' : cfg.backendUrl.replace(/\/+$/, '');
+  }
+
   function api(path, opts) {
     opts = opts || {};
-    var url = cfg.backendUrl.replace(/\/+$/, '') + path;
+    var url = backendBase() + path;
     var init = { method: opts.method || 'GET', headers: {} };
     if (opts.body) {
       init.headers['Content-Type'] = 'application/json';
@@ -86,7 +94,7 @@
       return h;
     }).catch(function (err) {
       chip('kumoBackendChip', 'Offline', 'err');
-      text($('kumoBackendInfo'), 'Cannot reach ' + cfg.backendUrl + ' - ' + err.message);
+      text($('kumoBackendInfo'), 'Cannot reach ' + (backendBase() || window.location.origin) + ' - ' + err.message);
       throw err;
     });
   }
@@ -378,7 +386,10 @@
   /* ---------- wiring ---------- */
 
   function syncInputs() {
-    if ($('kumoBackendUrl')) $('kumoBackendUrl').value = cfg.backendUrl;
+    if ($('kumoBackendUrl')) {
+      $('kumoBackendUrl').value = isArenaPreview() ? window.location.origin : cfg.backendUrl;
+      $('kumoBackendUrl').disabled = isArenaPreview();
+    }
     if ($('kumoVariant')) $('kumoVariant').value = cfg.variant;
     if ($('kumoModelsDir')) $('kumoModelsDir').value = cfg.rootDir.replace(/\/+$/, '') + '/models';
     if ($('kumoTicker')) $('kumoTicker').value = cfg.ticker || 'RELIANCE.NS';

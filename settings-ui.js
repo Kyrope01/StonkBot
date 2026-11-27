@@ -199,6 +199,8 @@
       p.builtin = p.id === 'google';
       if (!Array.isArray(p.models)) p.models = [];
       p.models.forEach(function (m) {
+        // Older saved providers had no checkbox state; keep those models visible.
+        if (typeof m.checked !== 'boolean') m.checked = true;
         m.reasoning = !!m.reasoning;
         m.images = !!m.images;
         if (!m.thinking) m.thinking = m.reasoning ? 'medium' : 'off';
@@ -315,6 +317,7 @@
     if (btn.dataset.armed === '1') {
       store = store.filter(function (x) { return x.id !== p.id; });
       saveStore();
+      syncChatModels();
       if (openId === p.id) openId = null;
       renderProviders();
       return;
@@ -573,13 +576,18 @@
       if (!m.reasoning) m.thinking = 'off';
       else if (m.thinking === 'off') m.thinking = 'medium';
       sel.value = m.thinking;
-      if (m.checked) { syncChatModels(); }
+      if (m.checked) syncChatModels();
+      saveStore();
     });
     sel.addEventListener('change', function () {
       m.thinking = sel.value;
       if (m.checked) syncChatModels();
+      saveStore();
     });
-    ichk.addEventListener('change', function () { m.images = ichk.checked; });
+    ichk.addEventListener('change', function () {
+      m.images = ichk.checked;
+      saveStore();
+    });
     del.addEventListener('click', function () {
       var i = p.models.indexOf(m);
       if (i >= 0) p.models.splice(i, 1);
@@ -713,7 +721,7 @@ function syncChatModels() { rebuildChatModels(); }
       })
       .then(function () {
         btn.disabled = false;
-        btn.textContent = 'Auto-fetch models';
+        btn.textContent = 'Fetch models';
       });
   }
 
@@ -868,6 +876,7 @@ function syncChatModels() { rebuildChatModels(); }
 
     store.push(draft);
     saveStore();
+    syncChatModels();
     openId = draft.id;
     draft = null;
     closeDialog();
@@ -939,14 +948,16 @@ function renderModelPicker() {
     var b = el('button', 'sel-model' + (on ? ' sel' : ''));
     b.type = 'button';
     b.dataset.model = m.id;
-    var badge = m.local
-      ? '<span class="sel-reason local">local</span>'
-      : (m.reasoning !== 'off'
-          ? '<span class="sel-reason">reasoning ' + thinkingOf(m) + '</span>'
-          : '');
-    b.innerHTML = '<span class="chk">' + (on ? '✓' : '') + '</span>' +
-      '<span class="sel-name">' + m.label + '</span>' +
-      '<span class="sel-provider">' + m.provider + '</span>' + badge;
+    // Model IDs and provider names come from user-configured endpoints. Build
+    // the picker with text nodes so an unusual ID cannot inject markup.
+    b.appendChild(el('span', 'chk', on ? '✓' : ''));
+    b.appendChild(el('span', 'sel-name', m.label));
+    b.appendChild(el('span', 'sel-provider', m.provider));
+    if (m.local) {
+      b.appendChild(el('span', 'sel-reason local', 'local'));
+    } else if (m.reasoning !== 'off') {
+      b.appendChild(el('span', 'sel-reason', 'reasoning ' + thinkingOf(m)));
+    }
     b.addEventListener('click', function (e) {
       e.stopPropagation();
       window.SBModels.select(m.id);

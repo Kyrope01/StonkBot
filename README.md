@@ -15,11 +15,24 @@ backend/kumo_runner.py  runs one Kumo prediction in its own process
 
 ## Run the app
 
-Serve the folder (any static server works) and open `index.html`:
+For a frontend-only preview, serve the folder and open `index.html`:
 
 ```
 python3 -m http.server 8080
 ```
+
+For an end-to-end preview with the Kumo API available through the same origin
+(including Arena's remote browser), run the backend and preview server in two
+terminals:
+
+```
+python3 backend/server.py --port 8000
+python3 preview_server.py --host 0.0.0.0 --port 8080
+```
+
+`preview_server.py` serves the UI and forwards `/api/*` to the backend on
+loopback. On Arena's `*.e2b.app` host, the Kumo panel uses that same-origin
+proxy instead of trying to call the viewer's `localhost`.
 
 ## Run the local backend
 
