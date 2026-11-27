@@ -1,0 +1,15 @@
+{
+  "name": "stonkbot",
+  "version": "1.0.0",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./gui-experimental": "./dist/gui-experimental.cjs"
+  },
+  "files": [
+    "index.ts",
+    "dist",
+    "backend",
+    "agents"
+  ]
+}
