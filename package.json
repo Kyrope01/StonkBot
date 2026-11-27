@@ -1,0 +1,22 @@
+{
+  "name": "live-chat",
+  "version": "1.0.0",
+  "description": "A chat app that looks and feels like **gemini.google.com**, but talks directly to Google's **Live API** (`gemini-3.8-live-extended-thinking`) over one persistent WebSocket connection — no AI Studio UI in the way.",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "build": "esbuild src/app.js --bundle --platform=browser --format=iife --outfile=public/bundle.js",
+    "start": "npm run build && python3 -m http.server 8000 -d public"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@google/genai": "^2.32.0",
+    "dompurify": "^3.5.0",
+    "marked": "^18.2.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}
