@@ -21,10 +21,14 @@ const HEALTH_TIMEOUT_MS = 2500
 let child: ReturnType<typeof spawn> | null = null
 let ensurePromise: Promise<{ ok: boolean; error?: string }> | null = null
 
-function pythonFor(dir: string) {
-  const venv = path.join(homedir(), "kumo-env", "bin", "python")
-  if (existsSync(venv)) return venv
-  return process.execPath.endsWith("python") ? process.execPath : "python3"
+/** Interpreter that has torch + structured_data_models (the venv made for Kumo). */
+function pythonFor(options: any) {
+  const fromOptions = options && options.python ? String(options.python) : ""
+  const candidates = [fromOptions, path.join(homedir(), "kumo-env", "bin", "python")]
+  for (const c of candidates) {
+    if (c && existsSync(c)) return c
+  }
+  return ""
 }
 
 async function healthy() {
@@ -48,15 +52,22 @@ async function waitHealthy(tries = 60) {
   return false
 }
 
-async function ensureBackend(): Promise<{ ok: boolean; error?: string }> {
+async function ensureBackend(options: any): Promise<{ ok: boolean; error?: string }> {
   if (ensurePromise) return ensurePromise
   ensurePromise = (async () => {
     if (await healthy()) return { ok: true }
-    const dir = path.join(import.meta.dir, "backend")
+    const dir = path.join(import.meta.dirname, "backend")
     const server = path.join(dir, "server.py")
     if (!existsSync(server)) return { ok: false, error: `missing ${server}` }
+    const python = pythonFor(options)
+    if (!python) {
+      return {
+        ok: false,
+        error: `no python interpreter with Kumo found — install one at ~/kumo-env or set the plugin option "python"`,
+      }
+    }
     const logFd = openSync(LOG_FILE, "a")
-    child = spawn(pythonFor(dir), [server, "--port", String(BACKEND_PORT)], {
+    child = spawn(python, [server, "--port", String(BACKEND_PORT)], {
       cwd: dir,
       env: { ...process.env, HF_HOME: path.join(ROOT_FOLDER, "models") },
       stdio: ["ignore", logFd, logFd],
@@ -67,22 +78,27 @@ async function ensureBackend(): Promise<{ ok: boolean; error?: string }> {
       ensurePromise = null
     })
     const ok = await waitHealthy(90)
-    return ok ? { ok: true } : { ok: false, error: "backend did not become healthy" }
+    return ok ? { ok: true } : { ok: false, error: "backend did not become healthy (see /tmp/opencode/stonkbot-backend.log)" }
   })()
   return ensurePromise
 }
 
 /** Tools call this so a cold first use still works; cheap when healthy. */
-async function ready(errLabel: string): Promise<string | null> {
-  const state = await ensureBackend()
-  if (!state.ok) return `${errLabel}: local backend unavailable (${state.error}). Start it with: ~/kumo-env/bin/python ~/.config/opencode/plugins/stonkbot/backend/server.py --port 8000`
+async function ready(errLabel: string, options: any, signal?: AbortSignal): Promise<string | null> {
+  const state = await ensureBackend(options)
+  if (!state.ok) {
+    return `${errLabel}: local backend unavailable (${state.error}). Start it with: ~/kumo-env/bin/python ~/.config/opencode/plugins/stonkbot/backend/server.py --port 8000`
+  }
+  if (signal?.aborted) return `${errLabel}: cancelled.`
   return null
 }
 
 /* ---------------- backend client ---------------- */
 
 async function api(path: string, init?: RequestInit) {
-  const res = await fetch(BACKEND + path, init)
+  const timeout = AbortSignal.timeout(180_000)
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout
+  const res = await fetch(BACKEND + path, { ...init, signal })
   let data: any = {}
   try {
     data = await res.json()
@@ -113,7 +129,7 @@ function fmtProbabilities(probs: Record<string, number>) {
     .join(" / ")
 }
 
-async function predict(ticker: string): Promise<string> {
+async function predict(ticker: string, signal?: AbortSignal): Promise<string> {
   const variant = await pickVariant()
   const res = await api("/api/predict", {
     method: "POST",
@@ -125,7 +141,7 @@ async function predict(ticker: string): Promise<string> {
       variant,
       task: "classification",
     }),
-  })
+  }, { signal })
   return (
     `Kumo ${res.variant} prediction for ${res.ticker} (for ${res.predict_for}): ` +
     `${res.prediction} — ${fmtProbabilities(res.probabilities)} ` +
@@ -135,20 +151,20 @@ async function predict(ticker: string): Promise<string> {
   )
 }
 
-async function yoink(ticker: string): Promise<string> {
+async function yoink(ticker: string, signal?: AbortSignal): Promise<string> {
   const res = await api("/api/yoink", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ticker: ticker.toUpperCase(), folder: ROOT_FOLDER }),
-  })
+  }, { signal })
   return (
     `Data for ${res.ticker}: fetched ${res.rows} daily rows ` +
     `(${res.first} → ${res.last} ${res.currency || ""}), saved to ${res.path}`
   )
 }
 
-async function check(): Promise<string> {
-  const res = await api(`/api/check?folder=${encodeURIComponent(ROOT_FOLDER)}`)
+async function check(signal?: AbortSignal): Promise<string> {
+  const res = await api(`/api/check?folder=${encodeURIComponent(ROOT_FOLDER)}`, { signal })
   const lines = (res.results || [])
     .slice()
     .reverse()
@@ -164,8 +180,8 @@ async function check(): Promise<string> {
   ].join("\n")
 }
 
-async function scoreboard(): Promise<string> {
-  const res = await api(`/api/scoreboard?folder=${encodeURIComponent(ROOT_FOLDER)}`)
+async function scoreboard(signal?: AbortSignal): Promise<string> {
+  const res = await api(`/api/scoreboard?folder=${encodeURIComponent(ROOT_FOLDER)}`, { signal })
   const list = (res.predictions || []).slice().reverse().slice(0, 20)
   if (!list.length) return "No predictions saved yet. Ask for a prediction first."
   return list
@@ -177,8 +193,8 @@ async function scoreboard(): Promise<string> {
     .join("\n")
 }
 
-async function models(): Promise<string> {
-  const res = await api("/api/models")
+async function models(signal?: AbortSignal): Promise<string> {
+  const res = await api("/api/models", { signal })
   if (!res.models.length) {
     return `No Kumo model installed. I can install one with stonkbot_install_model (variant: large, medium, small, relational).`
   }
@@ -186,7 +202,7 @@ async function models(): Promise<string> {
   return `Installed Kumo models:\n${lines.join("\n")}`
 }
 
-async function installModel(variant: string, task: string): Promise<string> {
+async function installModel(variant: string, task: string, signal?: AbortSignal): Promise<string> {
   const res = await api("/api/download-model", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -195,10 +211,11 @@ async function installModel(variant: string, task: string): Promise<string> {
       task,
       folder: path.join(ROOT_FOLDER, "models"),
     }),
-  })
+  }, { signal })
   const jobId = res.job.id
   for (let i = 0; i < 600; i++) {
-    const jobRes = await api(`/api/jobs/${jobId}`)
+    if (signal?.aborted) throw new Error("cancelled")
+    const jobRes = await api(`/api/jobs/${jobId}`, { signal })
     const job = jobRes.job
     if (job.state === "done") {
       return `Installed ${job.result?.files?.join(", ") || variant} into ${ROOT_FOLDER}/models (${job.result?.size_mb ?? "?"} MB).`
@@ -235,10 +252,10 @@ export default Plugin.define({
         execute: async (input: any, context: any) => {
           await context.progress({ status: "running Kumo on CPU" })
           const ticker = String(input.ticker || "").trim() || "RELIANCE.NS"
-          const fail = await ready("Prediction")
+          const fail = await ready("Prediction", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
-            return { content: await predict(ticker) }
+            return { content: await predict(ticker, context.signal) }
           } catch (err: any) {
             return { content: `Prediction failed for ${ticker}: ${err.message}` }
           }
@@ -256,10 +273,10 @@ export default Plugin.define({
         options: { namespace: "stonkbot" },
         execute: async (input: any) => {
           const ticker = String(input.ticker || "").trim() || "RELIANCE.NS"
-          const fail = await ready("Data fetch")
+          const fail = await ready("Data fetch", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
-            return { content: await yoink(ticker) }
+            return { content: await yoink(ticker, context.signal) }
           } catch (err: any) {
             return { content: `Data fetch failed for ${ticker}: ${err.message}` }
           }
@@ -271,10 +288,10 @@ export default Plugin.define({
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "stonkbot" },
         execute: async () => {
-          const fail = await ready("Check")
+          const fail = await ready("Check", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
-            return { content: await check() }
+            return { content: await check(context.signal) }
           } catch (err: any) {
             return { content: `Check failed: ${err.message}` }
           }
@@ -286,10 +303,10 @@ export default Plugin.define({
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "stonkbot" },
         execute: async () => {
-          const fail = await ready("Scoreboard")
+          const fail = await ready("Scoreboard", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
-            return { content: await scoreboard() }
+            return { content: await scoreboard(context.signal) }
           } catch (err: any) {
             return { content: `Scoreboard failed: ${err.message}` }
           }
@@ -301,10 +318,10 @@ export default Plugin.define({
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "stonkbot" },
         execute: async () => {
-          const fail = await ready("Model list")
+          const fail = await ready("Model list", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
-            return { content: await models() }
+            return { content: await models(context.signal) }
           } catch (err: any) {
             return { content: `Model list failed: ${err.message}` }
           }
@@ -335,10 +352,10 @@ export default Plugin.define({
           const variant = String(input.variant || "large")
           const task = String(input.task || "classification")
           await context.progress({ status: `downloading Kumo ${variant}` })
-          const fail = await ready("Install")
+          const fail = await ready("Install", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
-            return { content: await installModel(variant, task) }
+            return { content: await installModel(variant, task, context.signal) }
           } catch (err: any) {
             return { content: `Install failed: ${err.message}` }
           }
@@ -347,16 +364,18 @@ export default Plugin.define({
     })
 
     await ctx.command.transform((editor) => {
-      const defs: Array<{ name: string; description: string; make: (ticker?: string) => string }> = [
+      const defs: Array<{ name: string; description: string; needsTicker?: boolean; make: (ticker?: string) => string }> = [
         {
           name: "predict",
-          description: "Run a Kumo prediction for a ticker (default RELIANCE.NS)",
-          make: (t) => `Run a Kumo prediction for ${(t || "RELIANCE.NS").toUpperCase()} using the stonkbot_predict tool and report it in the StonkBot answer format.`,
+          description: "Run a Kumo prediction for a ticker, e.g. /predict RELIANCE.NS",
+          needsTicker: true,
+          make: (t) => `Run a Kumo prediction for ${String(t || "RELIANCE.NS").toUpperCase()} using the stonkbot_predict tool and report it in the StonkBot answer format.`,
         },
         {
           name: "yoink",
-          description: "Fetch and store daily prices for a ticker (default RELIANCE.NS)",
-          make: (t) => `Fetch daily prices for ${(t || "RELIANCE.NS").toUpperCase()} with the stonkbot_yoink tool and confirm what was stored.`,
+          description: "Fetch and store daily prices for a ticker, e.g. /yoink RELIANCE.NS",
+          needsTicker: true,
+          make: (t) => `Fetch daily prices for ${String(t || "RELIANCE.NS").toUpperCase()} with the stonkbot_yoink tool and confirm what was stored.`,
         },
         {
           name: "check",
@@ -379,9 +398,19 @@ export default Plugin.define({
           name: def.name,
           description: def.description,
           execute: async ({ sessionID, prompt, delivery }: any) => {
-            const text = (prompt && prompt.text) || ""
-            const ticker = text.trim().split(/\s+/)[0]
+            const raw = String((prompt && prompt.text) || "").trim()
+            const ticker = raw.split(/\s+/)[0] || ""
+            if (!ticker && def.needsTicker) {
+              await ctx.session.prompt({
+                ...prompt,
+                sessionID,
+                text: `The /${def.name} command needs a ticker — try /${def.name} RELIANCE.NS`,
+                delivery,
+              })
+              return
+            }
             await ctx.session.prompt({
+              ...prompt,
               sessionID,
               text: def.make(ticker),
               delivery,
@@ -393,7 +422,7 @@ export default Plugin.define({
 
     // Start the backend in the background so plugin load never blocks on it;
     // every tool calls ready() before hitting the API.
-    void ensureBackend().then((state) => {
+    void ensureBackend(ctx.options).then((state) => {
       if (!state.ok) {
         console.error(`stonkbot: backend unavailable (${state.error}) — tools will report it until it starts`)
       }

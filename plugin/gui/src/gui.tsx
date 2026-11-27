@@ -1,7 +1,7 @@
 /* StonkBot GUI part: desktop theme, side panel (scoreboard + quick predict),
    and a command-palette entry. Runs in every OpenCode Desktop window. */
-import { For, createSignal, onMount } from "solid-js"
-import { Command, Panel, Plugin, Style, Theme, type PanelTab } from "@opencode/plugin/gui"
+import { For, createSignal, onCleanup, onMount } from "solid-js"
+import { Command, MenuItem, Panel, Plugin, Style, Theme, type PanelTab } from "@opencode/plugin/gui"
 import theme from "../stonkbot-theme.json"
 
 const BACKEND = "http://127.0.0.1:8000"
@@ -91,7 +91,11 @@ function StonkBotPanel() {
     refresh()
   }
 
-  onMount(refresh)
+  onMount(() => {
+    refresh()
+    const timer = setInterval(refresh, 15_000)
+    onCleanup(() => clearInterval(timer))
+  })
 
   return (
     <div data-plugin="stonkbot" style={{ padding: "10px", "font-size": "13px", height: "100%", overflow: "auto" }}>
@@ -163,6 +167,7 @@ export default Plugin.define({
         run: (input) => {
           const session = ctx.sessions.current()
           if (!session) return
+          ctx.layout.open(`${ctx.id}:main`, session)
           const ticker = String(input || "").trim().split(/\s+/)[0] || "RELIANCE.NS"
           void session.server.client.session.prompt({
             sessionID: session.id,
@@ -170,6 +175,26 @@ export default Plugin.define({
           })
         },
       }),
+    )
+
+    ctx.add(
+      MenuItem,
+      (): MenuItem => {
+        const session = ctx.sessions.current()
+        return {
+          menu: "session.panel",
+          id: "open",
+          title: ctx.t("panel.title"),
+          description: "scoreboard + quick prediction",
+          icon: "server",
+          keybind: `${ctx.id}.predict`,
+          opened: !!session && ctx.layout.state(`${ctx.id}:main`, session) !== "closed",
+          run: () => {
+            const s = ctx.sessions.current()
+            if (s) ctx.layout.open(`${ctx.id}:main`, s)
+          },
+        }
+      },
     )
   },
 })

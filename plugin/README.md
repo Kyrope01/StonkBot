@@ -47,12 +47,20 @@ money, no broker, no lookahead.
 ## Development
 
 ```
-gui/           build workspace for the desktop part (vite + @opencode/plugin/gui)
+index.ts       server part (tools, commands, backend autostart) — loaded directly by Bun, no build
+gui/           build workspace for the desktop part (its own package.json + node_modules)
   bun install
-  bun run build     # -> ../dist/gui-experimental.cjs
-agents/        the agent markdown (also installed to ~/.config/opencode/agents/)
+  bun run build                            # -> gui/dist/gui-experimental.cjs
+  cp gui/dist/gui-experimental.cjs dist/   # point the plugin at the new build
+agents/        packaging copy of the agent markdown. The agent registers from
+               ~/.config/opencode/agents/StonkBot.md — this copy is for versioning.
 backend/       the local Python backend (stdlib only; runs on ~/kumo-env)
+dist/          built desktop bundle
 ```
 
-Rebuilding the GUI output reloads the plugin's desktop part in every window.
-Editing `index.ts` reloads the server part (the service watches it).
+Notes:
+
+- The plugin root has **no** `node_modules` on purpose: the OpenCode runtime provides `@opencode/plugin` to `index.ts`, and the GUI bundle keeps it external. The Vite build lives in the nested `gui/` workspace.
+- Rebuilding the GUI bundle reloads the desktop part in every window; `index.ts` edits reload the server part (the service watches it). If a change seems stuck, run `opencode service restart`.
+- Options (in `opencode.json`): `{ "package": "/home/user/.config/opencode/plugins/stonkbot", "options": { "python": "~/kumo-env/bin/python" } }` sets the interpreter for the backend. Defaults to `~/kumo-env/bin/python`, and reports a clear error if none is found.
+- The backend is started by the plugin and killed when it unloads. If the OpenCode server is killed hard, an orphaned backend on port 8000 can survive; the next load adopts it instead of double-starting.
