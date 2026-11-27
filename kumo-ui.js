@@ -201,7 +201,7 @@
             id: 'kumo::' + m.variant,
             label: 'Kumo ' + m.variant,
             provider: 'local · this PC',
-            reasoning: 'off', images: false, thinking: 'off',
+            images: true,
             local: true
           };
         }));
@@ -347,9 +347,15 @@
           (res.prediction || '?') + ' - ' + bits + ' (from ' + res.context_days +
           ' trading days, last close ' + res.last_close + ')';
       }
-      setComposer(input, msg);
-      var send = document.getElementById('sendBtn');
-      if (send) send.click();
+      var current = window.SBModels && window.SBModels.current ? window.SBModels.current() : null;
+      if (current && current.local && window.SBChat && window.SBChat.appendAssistantMessage) {
+        setComposer(input, '');
+        window.SBChat.appendAssistantMessage(msg);
+      } else {
+        setComposer(input, msg);
+        var send = document.getElementById('sendBtn');
+        if (send) send.click();
+      }
       return msg;
     }).catch(function (err) {
       setComposer(input, 'Kumo failed for ' + ticker + ': ' + err.message);
@@ -359,27 +365,36 @@
 
   function initSlashCommands() {
     var input = document.getElementById('input');
+    var send = document.getElementById('sendBtn');
     if (!input) return;
+
+    function commandFor(raw) {
+      var slash = raw.match(/^\/(predict|yoink)\s+([A-Za-z0-9.^_-]+)\s*$/);
+      if (slash) return { kind: slash[1].toLowerCase(), ticker: slash[2].toUpperCase() };
+      var current = window.SBModels && window.SBModels.current ? window.SBModels.current() : null;
+      var ticker = current && current.local ? raw.match(/^([A-Za-z0-9.^_-]+)$/) : null;
+      return ticker ? { kind: 'predict', ticker: ticker[1].toUpperCase() } : null;
+    }
+
     input.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey) return;
       var raw = (input.value || '').trim();
       if (!raw) return;
-      var match = raw.match(/^\/(predict|yoink)\s+([A-Za-z0-9.^_-]+)\s*$/);
-      if (match) {
-        e.preventDefault();
-        e.stopPropagation();
-        runSlash(match[1].toLowerCase(), match[2].toUpperCase(), input);
-        return;
-      }
-      // when a local Kumo model is selected in the picker, plain text is a ticker
-      var cur = window.SBModels && window.SBModels.current ? window.SBModels.current() : null;
-      if (cur && cur.local) {
-        var t = raw.match(/^([A-Za-z0-9.^_-]+)$/);
-        if (!t) return;
-        e.preventDefault();
-        e.stopPropagation();
-        runSlash('predict', t[1].toUpperCase(), input);
-      }
+      var command = commandFor(raw);
+      if (!command) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      runSlash(command.kind, command.ticker, input);
+    }, true);
+
+    if (send) send.addEventListener('click', function (e) {
+      var raw = (input.value || '').trim();
+      if (!raw) return;
+      var command = commandFor(raw);
+      if (!command) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      runSlash(command.kind, command.ticker, input);
     }, true);
   }
 

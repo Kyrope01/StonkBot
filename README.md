@@ -6,13 +6,33 @@ default; add one from Settings -> AI Providers. No real money.
 
 ```
 index.html          the app (open it in the browser, or serve the folder)
-app.js              source for the chat bundle
-bundle.js           built chat app - do NOT edit by hand (needs esbuild)
-settings-ui.js      settings: AI providers (key, base URL, models, thinking levels)
+app.js              chat UI and provider request adapters
+bundle.js           generated browser bundle; rebuild from app.js with esbuild
+settings-ui.js      settings: AI providers (key, base URL, auto-fetched models, image input)
 kumo-ui.js          settings: Kumo Models panel + /predict /yoink chat commands
 backend/server.py   local API: installs Kumo, keeps data, fetches prices, predicts
 backend/kumo_runner.py  runs one Kumo prediction in its own process
 ```
+
+## AI providers and chat
+
+No provider or model is configured by default. Add a provider in Settings and
+its model catalog is fetched automatically on app startup, when the provider is
+added, or when its base URL, API format, or key changes. Use the per-model Chat checkbox to choose
+which fetched models appear in the chat selector; the Refresh button is still
+available for a manual update.
+
+Chat requests now follow the selected provider model (OpenAI-compatible,
+Anthropic, Gemini Native, or Ollama), rather than always using a hard-coded
+Gemini Live transport. Image attachments are included in the request for every
+selected provider model using that API's image format. Actual image processing
+still depends on whether the provider/model accepts image input. Kumo models
+remain local stock-prediction entries, with `/predict` and `/yoink` handled by
+the Kumo backend.
+
+Provider keys, model selections, chats, and attachments stay in browser
+storage. Provider API calls are made directly from the browser, so an endpoint
+must permit browser CORS requests.
 
 ## Run the app
 

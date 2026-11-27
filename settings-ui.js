@@ -1,11 +1,11 @@
 /* StonkBot settings: category navigation + AI provider manager (pure UI).
 
    - Renames the old "Connection" category to "AI Providers".
-   - No provider is created by default; Google Gemini Live controls are attached
-     only if the user adds Google Gemini from the provider catalog.
+   - No provider is created by default; Gemini Native is configured only if the
+     user adds Google Gemini from the provider catalog.
    - Adds custom providers: name, API format, base URL, key, models,
-     thinking levels, custom headers.
-   - "Auto-fetch models" pulls model IDs from the provider's own endpoint.
+     image-enabled model lists, custom headers.
+   - Model catalogs auto-fetch after provider setup or endpoint/key changes.
 */
 (function () {
   'use strict';
@@ -23,45 +23,23 @@
   var topActions = document.getElementById('settingsTopActions');
   var listEl = document.getElementById('providerList');
 
-  /* Live-connection nodes owned by bundle.js. */
+  /* Legacy Google API-key input owned by the chat app. */
   var legacy = {
-    key: document.getElementById('apiKeyInput'),
-    toggle: document.getElementById('toggleKeyVis'),
-    connect: document.getElementById('connectBtn'),
-    status: document.getElementById('settingsStatus')
+    key: document.getElementById('apiKeyInput')
   };
-  if (legacy.toggle) legacy.toggle.hidden = true;
-
-  var THINKING = [
-    { v: 'off', l: 'Off' },
-    { v: 'low', l: 'Low' },
-    { v: 'medium', l: 'Medium' },
-    { v: 'high', l: 'High' }
-  ];
 
   /* ------------------------------------------------------------------ chat model registry.
      Only models TICKED in a provider's model checklist (m.checked) plus any
      locally installed Kumo models (SBModels.setLocal) appear in the chatbox
-     model picker, each with its reasoning level. Replaces the old
-     hard-coded Gemini list. */
+     model picker with image input enabled. Replaces the old hard-coded list. */
   var LS_CHAT_MODEL = 'stonkbot.chatModel.v2';
-  var LS_CHAT_THINKING = 'stonkbot.chatThinking.v2';
   var chatModels = [];   // what the picker shows
   var localModels = [];  // installed Kumo models, set by kumo-ui.js
   var selectedModelId = null;
   try { selectedModelId = localStorage.getItem(LS_CHAT_MODEL) || null; } catch (e) {}
 
-  function chatModelKey(mid) { return LS_CHAT_THINKING + '.' + mid; }
   function saveChatModel() {
     try { localStorage.setItem(LS_CHAT_MODEL, selectedModelId || ''); } catch (e) {}
-  }
-  function saveChatThinking(mid, v) {
-    try { localStorage.setItem(chatModelKey(mid), v); } catch (e) {}
-  }
-  function thinkingOf(m) {
-    try {
-      return localStorage.getItem(chatModelKey(m.id)) || m.thinking || 'off';
-    } catch (e) { return m.thinking || 'off'; }
   }
 
   function rebuildChatModels() {
@@ -73,9 +51,7 @@
           id: p.id + '::' + m.id,
           label: m.id,
           provider: p.name,
-          reasoning: m.reasoning ? (m.thinking || 'medium') : 'off',
-          images: !!m.images,
-          thinking: m.thinking || 'off',
+          images: true,
           local: false
         });
       });
@@ -101,9 +77,28 @@
         selectedModelId = id; saveChatModel(); renderModelPicker();
       }
     },
-    setThinking: function (mid, v) {
-      var m = chatModels.find(function (x) { return x.id === mid; });
-      if (m) { m.thinking = v; m.reasoning = v; saveChatThinking(mid, v); renderModelPicker(); }
+    resolve: function (id) {
+      var model = chatModels.find(function (x) { return x.id === id; });
+      if (!model) return null;
+      if (model.local) return Object.assign({}, model);
+      var splitAt = model.id.indexOf('::');
+      if (splitAt < 0) return null;
+      var providerId = model.id.slice(0, splitAt);
+      var provider = store.find(function (p) { return p.id === providerId; });
+      if (!provider) return null;
+      return {
+        id: model.id,
+        label: model.label,
+        provider: provider.name,
+        providerId: provider.id,
+        modelId: model.id.slice(splitAt + 2),
+        format: provider.format || 'openai',
+        base: provider.base || '',
+        apiKey: provider.live && legacy.key ? legacy.key.value.trim() : (provider.key || ''),
+        headers: provider.headers || '',
+        images: true,
+        local: false
+      };
     }
   };
 
@@ -167,16 +162,6 @@
     f.appendChild(l);
     return f;
   }
-  function thinkingSelect(value) {
-    var sel = el('select', 'prov-select');
-    THINKING.forEach(function (t) {
-      var o = el('option', null, t.l);
-      o.value = t.v;
-      sel.appendChild(o);
-    });
-    sel.value = value || 'medium';
-    return sel;
-  }
   function formatLabel(v) {
     for (var i = 0; i < FORMATS.length; i++) if (FORMATS[i].v === v) return FORMATS[i].l;
     return 'Custom';
@@ -198,12 +183,12 @@
         // Older versions showed every fetched model. Default legacy entries to
         // unchecked so a large catalog does not flood the chat picker.
         if (typeof m.checked !== 'boolean') m.checked = false;
-        m.reasoning = !!m.reasoning;
-        m.images = !!m.images;
-        if (!m.thinking) m.thinking = m.reasoning ? 'medium' : 'off';
+        m.images = true;
+        delete m.reasoning;
+        delete m.thinking;
       });
       if (typeof p.headers !== 'string') p.headers = '';
-      if (!p.thinkingDefault) p.thinkingDefault = 'medium';
+      delete p.thinkingDefault;
       if (!p.format) p.format = 'openai';
     });
     return list;
@@ -217,7 +202,7 @@
   }
 
   function providerSubtitle(p) {
-    return p.live ? 'Gemini Live · live stock chat' : formatLabel(p.format);
+    return p.live ? 'Gemini Native · Google AI API' : formatLabel(p.format);
   }
 
   /* ---------- cards ---------- */
@@ -251,16 +236,7 @@
     meta.appendChild(el('span', 'prov-sub', providerSubtitle(p)));
     var actions = el('span', 'prov-actions');
 
-    if (p.live) {
-      var chip = el('span', 'prov-chip', 'Not connected');
-      chip.id = 'googleProvChip';
-      actions.appendChild(chip);
-      if (legacy.connect) {
-        legacy.connect.classList.add('prov-mini');
-        legacy.connect.addEventListener('click', function (e) { e.stopPropagation(); });
-        actions.appendChild(legacy.connect);
-      }
-    } else {
+    if (!p.live) {
       var del = el('button', 'prov-iconbtn');
       del.type = 'button';
       del.title = 'Remove provider';
@@ -290,6 +266,9 @@
 
     var form = buildForm(p, { onChange: saveStore });
     body.appendChild(form.node);
+    if (p.base && form.autoFetch) {
+      setTimeout(function () { form.autoFetch(); }, 0);
+    }
 
     var foot = el('div', 'prov-foot');
     var cancel = el('button', 'btn', 'Cancel');
@@ -413,18 +392,19 @@
     keyField.appendChild(metaRow);
     node.appendChild(keyField);
 
-    if (p.live && legacy.status) {
-      legacy.status.classList.add('prov-hint');
-      node.appendChild(legacy.status);
+    if (!p.live) {
+      keyInput.addEventListener('input', function () { p.key = keyInput.value; });
     }
-
-    node.appendChild(buildModels(p, keyInput, baseInput, opts).node);
+    fmt.addEventListener('change', function () { p.format = fmt.value; });
+    var modelsUi = buildModels(p, keyInput, baseInput, fmt, opts);
+    node.appendChild(modelsUi.node);
     node.appendChild(buildAdvanced(p));
 
     function keyValue() { return keyInput.value.trim(); }
 
     return {
       node: node,
+      autoFetch: modelsUi.autoFetch,
       nameInput: nameInput,
       baseInput: baseInput,
       keyInput: keyInput,
@@ -441,10 +421,12 @@
   }
 
   /* ---------- models checklist ----------
-     Fetch lists every model the endpoint exposes; the user ticks the few
-     they want in the chat model picker (m.checked). */
+     Fetch every model exposed by the endpoint. Image input is enabled for all;
+     the user ticks only the models they want in the chat picker. */
 
-  function buildModels(p, keyInput, baseInput, opts) {
+  var autoFetchSignatures = Object.create(null);
+
+  function buildModels(p, keyInput, baseInput, formatInput, opts) {
     var sec = el('section', 'prov-models');
     var head = el('div', 'prov-models-head');
     var titleWrap = el('div');
@@ -452,17 +434,17 @@
     var count = el('span', 'prov-count');
     titleWrap.appendChild(count);
     head.appendChild(titleWrap);
-    var fetchBtn = el('button', 'prov-fetch', 'Fetch models');
+    var fetchBtn = el('button', 'prov-fetch', 'Refresh');
     fetchBtn.type = 'button';
     head.appendChild(fetchBtn);
     sec.appendChild(head);
     sec.appendChild(el('p', 'prov-hint',
-      'Fetch every model this endpoint exposes, then tick the ones you want in the chat model picker.'));
+      'Models auto-fetch on startup, when added, and when the URL, format, or key changes. Image input is enabled for every model; tick only the models you want in chat.'));
 
     var table = el('table', 'prov-table');
     var thead = el('thead');
     var htr = el('tr');
-    ['Chat', 'Model ID', 'Reasoning', 'Thinking', 'Images', ''].forEach(function (h) { htr.appendChild(el('th', null, h)); });
+    ['Chat', 'Model ID', 'Images', ''].forEach(function (h) { htr.appendChild(el('th', null, h)); });
     thead.appendChild(htr);
     table.appendChild(thead);
     var tbody = el('tbody');
@@ -505,7 +487,7 @@
       var id = addInput.value.trim();
       if (!id) return;
       if (!p.models.some(function (m) { return m.id === id; })) {
-        p.models.push({ id: id, checked: true, reasoning: false, images: false, thinking: 'off' });
+        p.models.push({ id: id, checked: true, images: true });
       }
       addInput.value = '';
       changed();
@@ -514,80 +496,79 @@
       if (e.key === 'Enter') { e.preventDefault(); addBtn.click(); }
     });
 
-    fetchBtn.addEventListener('click', function () {
+    var autoFetchTimer = null;
+    function autoFetchNow() {
       var base = baseInput.value.trim().replace(/\/+$/, '');
-      fetchModels(p, base, keyInput.value.trim(), fetchBtn, errBox, changed);
+      var key = keyInput.value.trim();
+      if (!base || fetchBtn.disabled) return null;
+      var signature = JSON.stringify([base, key, formatInput.value]);
+      if (autoFetchSignatures[p.id] === signature) return null;
+      autoFetchSignatures[p.id] = signature;
+      return fetchModels(p, base, key, fetchBtn, errBox, changed);
+    }
+    function scheduleAutoFetch() {
+      if (opts.autoFetchInputs === false) return;
+      clearTimeout(autoFetchTimer);
+      autoFetchTimer = setTimeout(autoFetchNow, 650);
+    }
+
+    fetchBtn.addEventListener('click', function () {
+      clearTimeout(autoFetchTimer);
+      var base = baseInput.value.trim().replace(/\/+$/, '');
+      var key = keyInput.value.trim();
+      autoFetchSignatures[p.id] = JSON.stringify([base, key, formatInput.value]);
+      fetchModels(p, base, key, fetchBtn, errBox, changed);
     });
+    if (opts.autoFetchInputs !== false) {
+      baseInput.addEventListener('change', scheduleAutoFetch);
+      keyInput.addEventListener('change', scheduleAutoFetch);
+      formatInput.addEventListener('change', scheduleAutoFetch);
+    }
 
     refresh();
-    return { node: sec, refresh: refresh };
+    return { node: sec, refresh: refresh, autoFetch: autoFetchNow };
   }
 
   function modelRow(p, m, refresh) {
     var tr = el('tr');
     if (m.checked) tr.classList.add('in-chat');
 
-    var c0c = el('td');
+    var c0 = el('td');
     var chatChk = el('input');
     chatChk.type = 'checkbox';
     chatChk.checked = !!m.checked;
     chatChk.title = 'Show in chat model picker';
-    c0c.appendChild(chatChk);
+    c0.appendChild(chatChk);
 
-    var c1id = el('td');
+    var c1 = el('td');
     var idSpan = el('span', 'prov-model-id', m.id || '');
     idSpan.title = m.id || '';
-    c1id.appendChild(idSpan);
+    c1.appendChild(idSpan);
 
-    var c2r = el('td');
-    var chk = el('input');
-    chk.type = 'checkbox';
-    chk.checked = !!m.reasoning;
-    c2r.appendChild(chk);
+    var c2 = el('td');
+    var imageChk = el('input');
+    imageChk.type = 'checkbox';
+    imageChk.checked = true;
+    imageChk.disabled = true;
+    imageChk.title = 'Image input is enabled for all models';
+    imageChk.setAttribute('aria-label', 'Image input enabled');
+    c2.appendChild(imageChk);
+    m.images = true;
 
-    var c3t = el('td');
-    var sel = thinkingSelect(m.thinking || 'off');
-    sel.disabled = !m.reasoning;
-    c3t.appendChild(sel);
-
-    var c4i = el('td');
-    var ichk = el('input');
-    ichk.type = 'checkbox';
-    ichk.checked = !!m.images;
-    c4i.appendChild(ichk);
-
-    var c5d = el('td');
+    var c3 = el('td');
     var del = el('button', 'prov-iconbtn');
     del.type = 'button';
     del.title = 'Remove model';
     del.innerHTML = ICONS.trash;
-    c5d.appendChild(del);
+    c3.appendChild(del);
 
-    [c0c, c1id, c2r, c3t, c4i, c5d].forEach(function (c) { tr.appendChild(c); });
+    [c0, c1, c2, c3].forEach(function (cell) { tr.appendChild(cell); });
 
     chatChk.addEventListener('change', function () {
       m.checked = chatChk.checked;
       tr.classList.toggle('in-chat', m.checked);
       refresh();
       syncChatModels();
-      saveStore();
-    });
-    chk.addEventListener('change', function () {
-      m.reasoning = chk.checked;
-      sel.disabled = !m.reasoning;
-      if (!m.reasoning) m.thinking = 'off';
-      else if (m.thinking === 'off') m.thinking = 'medium';
-      sel.value = m.thinking;
-      if (m.checked) syncChatModels();
-      saveStore();
-    });
-    sel.addEventListener('change', function () {
-      m.thinking = sel.value;
-      if (m.checked) syncChatModels();
-      saveStore();
-    });
-    ichk.addEventListener('change', function () {
-      m.images = ichk.checked;
       saveStore();
     });
     del.addEventListener('click', function () {
@@ -612,11 +593,6 @@
     ta.placeholder = 'X-Example: value';
     ta.addEventListener('input', function () { p.headers = ta.value; });
     inner.appendChild(ta);
-    var f = field('Default thinking level');
-    var sel = thinkingSelect(p.thinkingDefault || 'medium');
-    sel.addEventListener('change', function () { p.thinkingDefault = sel.value; });
-    f.appendChild(sel);
-    inner.appendChild(f);
     d.appendChild(inner);
     return d;
   }
@@ -659,12 +635,6 @@ function syncChatModels() { rebuildChatModels(); }
     }).filter(Boolean);
   }
 
-  function inferCapabilities(id) {
-    var s = String(id).toLowerCase();
-    var reasoning = /(^|[^a-z0-9])(o1|o3|o4)([^a-z0-9]|$)|gpt-5|reasoner|reasoning|thinking|qwq|deepseek-r/.test(s);
-    var images = /gpt-4o|gpt-4\.1|gemini|vision|pixtral|llava|grok/.test(s);
-    return { reasoning: reasoning, images: images };
-  }
 
   function fetchModels(p, base, key, btn, errBox, onDone) {
     var req = modelsRequest(p, base, key);
@@ -689,7 +659,7 @@ function syncChatModels() { rebuildChatModels(); }
       errBox.style.display = '';
     }
 
-    fetch(req.url, { headers: req.headers, cache: 'no-store' })
+    return fetch(req.url, { headers: req.headers, cache: 'no-store' })
       .then(function (res) {
         if (!res.ok) {
           return res.text().then(function (txt) { fail(res.status + ' ' + res.statusText, txt); });
@@ -700,19 +670,12 @@ function syncChatModels() { rebuildChatModels(); }
         if (!data) return;
         var ids = parseModels(data);
         if (!ids.length) { fail('No models returned by this endpoint', ''); return; }
-        var added = 0;
         ids.forEach(function (id) {
           var exists = p.models.some(function (m) { return m.id === id; });
           if (exists) return;
-          var cap = inferCapabilities(id);
           // fetched models start unticked - the user chooses which few
           // appear in the chat model picker
-          p.models.push({
-            id: id, checked: false,
-            reasoning: cap.reasoning, images: cap.images,
-            thinking: cap.reasoning ? 'medium' : 'off'
-          });
-          added++;
+          p.models.push({ id: id, checked: false, images: true });
         });
         onDone();
         syncChatModels();
@@ -723,7 +686,7 @@ function syncChatModels() { rebuildChatModels(); }
       })
       .then(function () {
         btn.disabled = false;
-        btn.textContent = 'Fetch models';
+        btn.textContent = 'Refresh';
       });
   }
 
@@ -846,14 +809,13 @@ function syncChatModels() { rebuildChatModels(); }
       key: '',
       models: [],
       headers: '',
-      thinkingDefault: 'medium',
       mark: mark
     };
     var r = d.refs;
     r.dTitle.textContent = entry ? 'Add ' + entry.name : 'Add custom AI provider';
-    r.dSub.textContent = 'Add an OpenAI- or Anthropic-compatible endpoint. Setup guide ↗';
+    r.dSub.textContent = 'Configure the provider API format, base URL, and key. Setup guide ↗';
     r.body.textContent = '';
-    var form = buildForm(draft, { onChange: function () {} });
+    var form = buildForm(draft, { onChange: function () {}, autoFetchInputs: false });
     r.body.appendChild(form.node);
     r.s1.className = 'prov-step done';
     r.s2.className = 'prov-step done';
@@ -901,24 +863,6 @@ function syncChatModels() { rebuildChatModels(); }
     }
   }, true);
 
-  /* ---------- live status chip ---------- */
-
-  function updateChips() {
-    var chip = document.getElementById('googleProvChip');
-    if (!chip || !legacy.status) return;
-    var txt = (legacy.status.textContent || '').toLowerCase();
-    var connected = txt.indexOf('connected') !== -1 && txt.indexOf('not connected') === -1;
-    var err = txt.indexOf('failed') !== -1 || txt.indexOf('error') !== -1 || txt.indexOf('no api key') !== -1;
-    chip.textContent = connected ? 'Connected' : err ? 'Error' : 'Not connected';
-    chip.classList.toggle('ok', connected);
-    chip.classList.toggle('err', err);
-  }
-  if (legacy.status && window.MutationObserver) {
-    new MutationObserver(updateChips).observe(legacy.status, {
-      childList: true, characterData: true, subtree: true
-    });
-  }
-
   /* ---------- chatbox model picker (replaces hard-coded Gemini list) ---------- */
 
 function renderModelPicker() {
@@ -926,12 +870,9 @@ function renderModelPicker() {
   if (!autoMenu) return;
   autoMenu.textContent = '';
 
-  var group = document.getElementById('thinkingMenuGroup');
-
   if (!chatModels.length) {
     autoMenu.appendChild(el('div', 'picker-empty',
-      'No models yet — add a provider in Settings → AI Providers, fetch its models and tick the ones you want here.'));
-    if (group) group.style.display = 'none';
+      'No models yet — add a provider in Settings → AI Providers and tick the models you want here.'));
     var al0 = document.getElementById('autoLabel');
     if (al0) al0.textContent = 'No model';
     return;
@@ -951,47 +892,20 @@ function renderModelPicker() {
     var b = el('button', 'sel-model' + (on ? ' sel' : ''));
     b.type = 'button';
     b.dataset.model = m.id;
-    // Model IDs and provider names come from user-configured endpoints. Build
-    // the picker with text nodes so an unusual ID cannot inject markup.
+    // Provider/model names are endpoint data; use text nodes rather than HTML.
     b.appendChild(el('span', 'chk', on ? '✓' : ''));
     b.appendChild(el('span', 'sel-name', m.label));
     b.appendChild(el('span', 'sel-provider', m.provider));
-    if (m.local) {
-      b.appendChild(el('span', 'sel-reason local', 'local'));
-    } else if (m.reasoning !== 'off') {
-      b.appendChild(el('span', 'sel-reason', 'reasoning ' + thinkingOf(m)));
-    }
+    if (m.local) b.appendChild(el('span', 'sel-local', 'local'));
     b.addEventListener('click', function (e) {
       e.stopPropagation();
       window.SBModels.select(m.id);
+      autoMenu.classList.remove('open');
+      var autoBtn = document.getElementById('autoBtn');
+      if (autoBtn) autoBtn.classList.remove('open');
     });
     autoMenu.appendChild(b);
   });
-
-  var tg = document.getElementById('thinkingTrigger');
-  var tgLabel = tg && tg.querySelector('span');
-  var sub = document.getElementById('thinkingSubmenu');
-  if (tgLabel) tgLabel.textContent = 'Thinking level';
-  if (group) group.style.display = (m0 && !m0.local && m0.reasoning !== 'off') ? 'block' : 'none';
-  if (sub) {
-    sub.textContent = '';
-    var cur = m0 ? thinkingOf(m0) : 'off';
-    THINKING.forEach(function (t) {
-      var on = t.v === cur;
-      var bb = el('button');
-      bb.type = 'button';
-      bb.dataset.level = t.v;
-      bb.innerHTML = '<span class="chk">' + (on ? '✓' : '') + '</span><span>' + t.l + '</span>';
-      bb.addEventListener('click', function (e) {
-        e.stopPropagation();
-        window.SBModels.setThinking(selId, t.v);
-        var wrap = document.getElementById('thinkingSubWrap');
-        if (wrap) wrap.classList.remove('sub-open');
-        renderModelPicker();
-      });
-      sub.appendChild(bb);
-    });
-  }
 }
 
 function initModelPicker() {
@@ -1040,7 +954,6 @@ function initModelPicker() {
 
   renderProviders();
   saveStore(); // persist removal of the former default Gemini provider
-  updateChips();
   syncChatModels();
   initModelPicker();
   show('providers');

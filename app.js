@@ -1,4 +1,3 @@
-import { GoogleGenAI, Modality } from '@google/genai';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 
@@ -30,13 +29,7 @@ const els = {
   settingsModal: $('settingsModal'),
   closeSettings: $('closeSettings'),
   apiKeyInput: $('apiKeyInput'),
-  toggleKeyVis: $('toggleKeyVis'),
-  thinkingMenuGroup: $('thinkingMenuGroup'),
-  thinkingSubWrap: $('thinkingSubWrap'),
-  thinkingTrigger: $('thinkingTrigger'),
   systemPromptInput: $('systemPromptInput'),
-  connectBtn: $('connectBtn'),
-  settingsStatus: $('settingsStatus'),
   searchModal: $('searchModal'),
   searchInput: $('searchInput'),
   searchList: $('searchList'),
@@ -50,22 +43,10 @@ const LS = {
   active: 'gl_active_chat',
 };
 
-const MODEL_EXTENDED = 'gemini-3.8-live-extended-thinking';
-const MODEL_LIVE = 'gemini-3.8-live';
-
-const MODEL_LABELS = {
-  [MODEL_EXTENDED]: 'Gemini 3.8 Live Extended Thinking',
-  [MODEL_LIVE]: 'Gemini 3.8 Live',
-};
-
-const MODEL_SHORT = {
-  [MODEL_EXTENDED]: 'Extended Thinking',
-  [MODEL_LIVE]: 'Live',
-};
-
 const MAX_TEXT_CHARS = 300000;
 const MAX_STORED_FILE_CHARS = 100000;
-const MAX_RESEED_CHARS = 180000;
+const MAX_CONTEXT_CHARS = 180000;
+const MAX_CONTEXT_MESSAGES = 40;
 const MAX_CHATS = 30;
 
 const SPARKLE_SVG = `<svg class="assistant-icon" viewBox="0 0 24 24"><defs><linearGradient id="mlg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1ba0e2"/><stop offset="45%" stop-color="#4285f4"/><stop offset="75%" stop-color="#9b72cb"/><stop offset="100%" stop-color="#d96570"/></linearGradient></defs><path fill="url(#mlg)" d="M12 1.5c.6 4.9 2.1 8.1 10.5 10.5-8.4 2.4-9.9 5.6-10.5 10.5C11.4 17.6 9.9 14.4 1.5 12 9.9 9.6 11.4 6.4 12 1.5Z"/></svg>`;
@@ -74,35 +55,18 @@ const COPY_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" str
 // ---------- state ----------
 let settings = {
   apiKey: '',
-  model: MODEL_EXTENDED,
-  thinkingLevel: 'high',
   systemPrompt: '',
 };
 let chats = [];
 let activeChatId = null;
-let session = null;
-let connected = false;
-let connecting = false;
-let intentionalClose = false;
-let reconnectAttempts = 0;
-let reconnectTimer = null;
-let resumeHandle = null;
-let needsReseed = false;
+let activeRequestController = null;
 let attachments = [];
 
 // streaming state
 let curMsgEl = null;
 let curMdEl = null;
 let curBuf = '';
-let curThinkDetails = null;
-let curThinkBody = null;
-let curThinkBuf = '';
-let thinkingEl = null;
-let bgWorkingEl = null;
-let connectedAt = 0;
-let sawInProgress = false;
-let pendingFinalize = false;
-let needsTurnSeparator = false;
+let pendingEl = null;
 let renderQueued = false;
 let toastTimer = null;
 
@@ -195,36 +159,27 @@ function renderMarkdown(container, markdownText, enhanceCode = true) {
 }
 
 // ---------- settings ----------
-function syncSelectorUI() {
-  els.autoLabel.textContent = MODEL_SHORT[settings.model] || settings.model;
-  document.querySelectorAll('#autoMenu button[data-model]').forEach((b) =>
-    b.classList.toggle('sel', b.dataset.model === settings.model)
-  );
-  document.querySelectorAll('#thinkingSubmenu button[data-level]').forEach((b) =>
-    b.classList.toggle('sel', b.dataset.level === settings.thinkingLevel)
-  );
-  if (els.thinkingMenuGroup) {
-    els.thinkingMenuGroup.style.display = settings.model === MODEL_EXTENDED ? 'block' : 'none';
-  }
-}
-
 function loadSettings() {
   try {
     const raw = localStorage.getItem(LS.settings);
     if (raw) settings = { ...settings, ...JSON.parse(raw) };
   } catch { /* ignore */ }
-  if (!MODEL_LABELS[settings.model]) settings.model = MODEL_EXTENDED;
-  if (!['low', 'medium', 'high'].includes(settings.thinkingLevel)) settings.thinkingLevel = 'high';
 
-  // Clear legacy auto-populated auditor preset if migrating from older settings
+  // Retire model/reasoning values left by the former Gemini Live selector.
+  let migrated = Object.prototype.hasOwnProperty.call(settings, 'model') ||
+    Object.prototype.hasOwnProperty.call(settings, 'thinkingLevel');
+  delete settings.model;
+  delete settings.thinkingLevel;
+
+  // Clear legacy auto-populated auditor preset if migrating from older settings.
   if (typeof settings.systemPrompt === 'string' && settings.systemPrompt.startsWith('You are a senior low-level systems engineer')) {
     settings.systemPrompt = '';
     delete settings.preset;
-    try { localStorage.setItem(LS.settings, JSON.stringify(settings)); } catch { /* ignore */ }
+    migrated = true;
   }
   els.apiKeyInput.value = settings.apiKey || '';
   els.systemPromptInput.value = settings.systemPrompt || '';
-  syncSelectorUI();
+  if (migrated) saveSettings();
 }
 
 function saveSettings() {
@@ -233,7 +188,6 @@ function saveSettings() {
   try {
     localStorage.setItem(LS.settings, JSON.stringify(settings));
   } catch { /* ignore */ }
-  syncSelectorUI();
 }
 
 // ---------- chats (localStorage) ----------
@@ -365,255 +319,32 @@ function closeSearch() {
   els.searchModal.classList.remove('open');
 }
 
-// ---------- status ----------
-function setStatus(state, label) {
-  const colors = { off: '#8e918f', connecting: '#fdd663', on: '#81c995', error: '#f28b82' };
-  els.avatarDot.style.background = colors[state] || colors.off;
-  const text = label || {
-    off: 'Not connected',
-    connecting: 'Connecting…',
-    on: 'Connected',
-    error: 'Connection error',
-  }[state];
-  els.settingsStatus.textContent = text;
-  els.settingsStatus.className = 'status-line' + (state === 'error' ? ' err' : state === 'on' ? ' ok' : '');
-  els.connectBtn.textContent = connected ? 'Disconnect' : connecting ? 'Connecting…' : 'Connect';
-  els.connectBtn.disabled = connecting;
-}
-
-// ---------- connection ----------
-function clearReconnectTimer() {
-  if (reconnectTimer) {
-    clearTimeout(reconnectTimer);
-    reconnectTimer = null;
-  }
-}
-
-async function connect() {
-  saveSettings();
-  clearReconnectTimer();
-
-  if (!settings.apiKey) {
-    setStatus('error', 'No API key — paste your Gemini API key above.');
-    toast('Paste your Gemini API key in Settings first');
-    openSettings();
-    return;
-  }
-  if (connecting) return;
-
-  // Close any previous socket cleanly before opening a new one
-  if (session) {
-    intentionalClose = true;
-    try { session.close(); } catch { /* ignore */ }
-    session = null;
-    connected = false;
-  }
-
-  connecting = true;
-  intentionalClose = false;
-  let setupDone = false;
-  let rejectConnect = null;
-  setStatus('connecting', `Connecting to ${MODEL_LABELS[settings.model] || settings.model}…`);
-
-  try {
-    const ai = new GoogleGenAI({ apiKey: settings.apiKey });
-
-    // Gemini 3.8 Live models are native-audio models: AUDIO modality + outputAudioTranscription
-    // yields real-time streamed text. Incoming audio chunks are ignored so there is zero audio output.
-    const config = {
-      responseModalities: [Modality.AUDIO],
-      outputAudioTranscription: {},
-      contextWindowCompression: { slidingWindow: {} },
-      sessionResumption: resumeHandle ? { handle: resumeHandle } : {},
-    };
-
-    if (settings.systemPrompt.trim()) {
-      config.systemInstruction = { parts: [{ text: settings.systemPrompt.trim() }] };
-    }
-
-    if (settings.model === MODEL_EXTENDED) {
-      config.thinkingConfig = {
-        thinkingLevel: settings.thinkingLevel || 'high',
-        includeThoughts: true,
-      };
-    }
-
-    const connectAbortPromise = new Promise((_, reject) => {
-      rejectConnect = reject;
-    });
-
-    const timeoutPromise = new Promise((_, reject) => {
-      setTimeout(() => reject(new Error('Connection timed out (15s)')), 15000);
-    });
-
-    const connectPromise = ai.live.connect({
-      model: settings.model,
-      config,
-      callbacks: {
-        onopen: () => {
-          // WebSocket opened; waiting for setupComplete before marking connected.
-        },
-        onmessage: onMessage,
-        onerror: (e) => {
-          const msg = e?.message || 'WebSocket connection error';
-          console.error('Live API error:', e);
-          if (!setupDone && rejectConnect) {
-            rejectConnect(new Error(msg));
-          } else {
-            setStatus('error', msg);
-            toast(msg);
-          }
-        },
-        onclose: (e) => {
-          const code = e?.code ?? '';
-          const reason = e?.reason || '';
-          const wasPending = pendingFinalize || sawInProgress;
-          const shortLived = connectedAt && (Date.now() - connectedAt < 5000);
-          connected = false;
-          session = null;
-          finalizeStreaming();
-          hideThinking();
-
-          if (!setupDone) {
-            const detail = reason ? `${reason} (code ${code})` : `Server closed connection (code ${code || 'unknown'})`;
-            if (rejectConnect) rejectConnect(new Error(detail));
-            return;
-          }
-
-          if (intentionalClose) {
-            setStatus('off', 'Disconnected.');
-            return;
-          }
-
-          if (code === 1008 || code === 1011 || shortLived || wasPending) {
-            resumeHandle = null;
-            needsReseed = true;
-          }
-
-          const why = reason || (code ? `code ${code}` : 'network');
-          setStatus('error', `Disconnected (${why}) — reconnecting…`);
-          addSystemNote(`Connection dropped (${why}) — reconnecting…`);
-          scheduleReconnect();
-        },
-      },
-    });
-
-    session = await Promise.race([connectPromise, connectAbortPromise, timeoutPromise]);
-    setupDone = true;
-    connecting = false;
-    connected = true;
-    connectedAt = Date.now();
-    reconnectAttempts = 0;
-    setStatus('on', `Connected to ${MODEL_LABELS[settings.model] || settings.model}.`);
-    addSystemNote('Connected to ' + (MODEL_LABELS[settings.model] || settings.model));
-
-    if (needsReseed) {
-      needsReseed = false;
-      reseed();
-    }
-  } catch (e) {
-    connecting = false;
-    connected = false;
-    session = null;
-    const msg = e?.message || String(e);
-    console.error('Failed to connect:', e);
-    // Clear stale resume handle if server rejected setup with it
-    if (resumeHandle) resumeHandle = null;
-    setStatus('error', 'Failed to connect: ' + msg);
-    toast('Failed to connect: ' + msg);
-  }
-}
-
-function disconnect() {
-  clearReconnectTimer();
-  intentionalClose = true;
-  connecting = false;
-  if (session) {
-    try { session.close(); } catch { /* ignore */ }
-  }
-  session = null;
-  connected = false;
-  resumeHandle = null;
-  setStatus('off', 'Not connected.');
-}
-
-function scheduleReconnect() {
-  clearReconnectTimer();
-  reconnectAttempts++;
-  const delay = Math.min(1000 * Math.pow(2, reconnectAttempts - 1), 15000);
-  reconnectTimer = setTimeout(() => {
-    if (!connected && !connecting && !intentionalClose) {
-      if (!resumeHandle) needsReseed = true;
-      connect();
-    }
-  }, delay);
-}
-
-function reseed() {
-  const chat = activeChat();
-  if (!chat || !chat.messages.length || !session) return;
-
-  const turns = [];
-  let charBudget = MAX_RESEED_CHARS;
-
-  // Build turns from oldest to newest while respecting a character budget
-  const selected = [];
-  for (let i = chat.messages.length - 1; i >= 0; i--) {
-    const m = chat.messages[i];
-    const parts = [];
-    let len = (m.text || '').length;
-
-    for (const f of m.files || []) {
-      if (f.kind === 'text') {
-        const snippet = f.content.slice(0, Math.max(0, charBudget - len));
-        if (snippet.length) {
-          parts.push({ text: `--- Attached file: ${f.name} ---\n${snippet}\n--- End of file: ${f.name} ---` });
-          len += snippet.length;
-        }
-      } else if (f.kind === 'image' && f.data) {
-        parts.push({ inlineData: { mimeType: f.mimeType, data: f.data } });
-      }
-    }
-    if (m.text) parts.push({ text: m.text });
-    if (!parts.length) continue;
-
-    if (charBudget - len < 0 && selected.length > 0) break;
-    charBudget -= len;
-    selected.unshift({ role: m.role === 'model' ? 'model' : 'user', parts });
-  }
-
-  turns.push(...selected);
-  if (turns.length) {
-    try {
-      session.sendClientContent({ turns, turnComplete: false });
-    } catch (e) {
-      console.error('Reseed failed:', e);
-    }
-  }
+// ---------- request status ----------
+function setRequestStatus(busy) {
+  if (els.avatarDot) els.avatarDot.style.background = busy ? '#fdd663' : '#8e918f';
 }
 
 // ---------- chat actions ----------
-async function newChat() {
-  disconnect();
+function newChat() {
+  if (activeRequestController) activeRequestController.abort();
+  activeRequestController = null;
+  finalizeStreaming();
+  setRequestStatus(false);
   createChat();
   els.chatView.innerHTML = '';
   setLayout();
-  if (!settings.apiKey) return;
-  await new Promise((r) => setTimeout(r, 150));
-  connect();
 }
 
-async function openChat(id) {
-  disconnect();
+function openChat(id) {
+  if (activeRequestController) activeRequestController.abort();
+  activeRequestController = null;
+  finalizeStreaming();
+  setRequestStatus(false);
   activeChatId = id;
   saveChats();
   els.chatView.innerHTML = '';
   renderStoredMessages();
   setLayout();
-  if (!settings.apiKey) return;
-  needsReseed = true;
-  await new Promise((r) => setTimeout(r, 150));
-  connect();
 }
 
 function renderStoredMessages() {
@@ -621,259 +352,371 @@ function renderStoredMessages() {
   if (!chat) return;
   for (const m of chat.messages) {
     if (m.role === 'user') addUserBubble(m.text, (m.files || []).map((f) => f.name), false);
-    else addModelBubble(m.text, m.thinking || '', false);
+    else addModelBubble(m.text, false);
   }
   scrollChat();
 }
 
-// ---------- sending ----------
-function send() {
+function getSelectedRoute() {
+  const selected = window.SBModels && window.SBModels.current ? window.SBModels.current() : null;
+  if (!selected) throw new Error('No model selected. Add a provider and choose a model first.');
+  const route = window.SBModels && window.SBModels.resolve ? window.SBModels.resolve(selected.id) : selected;
+  if (!route) throw new Error('The selected model is no longer available. Refresh the model list or choose another.');
+  return route;
+}
+
+function endpoint(base, suffix) {
+  return String(base || '').trim().replace(/\/+$/, '') + '/' + String(suffix || '').replace(/^\/+/, '');
+}
+
+function parseCustomHeaders(raw) {
+  const headers = {};
+  String(raw || '').split(/\r?\n/).forEach((line) => {
+    const colon = line.indexOf(':');
+    if (colon < 1) return;
+    const name = line.slice(0, colon).trim();
+    const value = line.slice(colon + 1).trim();
+    if (!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(name) || /[\r\n]/.test(value)) return;
+    headers[name] = value;
+  });
+  return headers;
+}
+
+function requestHeaders(route, format) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'Accept': format === 'ollama' ? 'application/x-ndjson, application/json' : 'text/event-stream, application/json'
+  };
+  if (format === 'openai' && route.apiKey) headers.Authorization = 'Bearer ' + route.apiKey;
+  if (format === 'anthropic') {
+    if (route.apiKey) headers['x-api-key'] = route.apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+    headers['anthropic-dangerous-direct-browser-access'] = 'true';
+  }
+  Object.assign(headers, parseCustomHeaders(route.headers));
+  return headers;
+}
+
+function messageText(message) {
+  const sections = [];
+  if (message.text) sections.push(message.text);
+  (message.files || []).forEach((file) => {
+    if (file.kind === 'text' && file.content) {
+      sections.push(`--- Attached file: ${file.name} ---\n${file.content}\n--- End of file: ${file.name} ---`);
+    }
+  });
+  return sections.join('\n\n');
+}
+
+function openAIContent(message) {
+  const content = [];
+  const text = messageText(message);
+  if (text) content.push({ type: 'text', text });
+  (message.files || []).forEach((file) => {
+    if (file.kind === 'image' && file.data) {
+      content.push({
+        type: 'image_url',
+        image_url: { url: `data:${file.mimeType || 'image/png'};base64,${file.data}` }
+      });
+    }
+  });
+  return content.length === 1 && content[0].type === 'text' ? content[0].text : content;
+}
+
+function anthropicContent(message) {
+  const content = [];
+  const text = messageText(message);
+  if (text) content.push({ type: 'text', text });
+  (message.files || []).forEach((file) => {
+    if (file.kind === 'image' && file.data) {
+      content.push({
+        type: 'image',
+        source: { type: 'base64', media_type: file.mimeType || 'image/png', data: file.data }
+      });
+    }
+  });
+  return content;
+}
+
+function geminiParts(message) {
+  const parts = [];
+  const text = messageText(message);
+  if (text) parts.push({ text });
+  (message.files || []).forEach((file) => {
+    if (file.kind === 'image' && file.data) {
+      parts.push({ inlineData: { mimeType: file.mimeType || 'image/png', data: file.data } });
+    }
+  });
+  return parts;
+}
+
+function ollamaMessage(message) {
+  const result = { role: message.role === 'model' ? 'assistant' : 'user', content: messageText(message) };
+  const images = (message.files || []).filter((file) => file.kind === 'image' && file.data).map((file) => file.data);
+  if (images.length) result.images = images;
+  return result;
+}
+
+function trimHistory(history) {
+  let remaining = MAX_CONTEXT_CHARS;
+  const selected = [];
+  for (let index = history.length - 1; index >= 0 && selected.length < MAX_CONTEXT_MESSAGES; index--) {
+    const message = history[index];
+    const text = messageText(message);
+    if (text.length > remaining) {
+      if (!selected.length) {
+        const trimmed = { ...message, files: (message.files || []).filter((file) => file.kind === 'image') };
+        const baseText = message.text || '';
+        if (baseText.length > remaining) trimmed.text = baseText.slice(-remaining);
+        else {
+          trimmed.text = baseText;
+          let fileBudget = remaining - baseText.length;
+          trimmed.files = (message.files || []).reduce((files, file) => {
+            if (file.kind === 'image') files.push(file);
+            else if (file.kind === 'text' && fileBudget > 0) {
+              files.push({ ...file, content: file.content.slice(0, fileBudget) });
+              fileBudget -= Math.min(file.content.length, fileBudget);
+            }
+            return files;
+          }, []);
+        }
+        selected.unshift(trimmed);
+      }
+      break;
+    }
+    selected.unshift(message);
+    remaining -= text.length;
+  }
+  return selected;
+}
+
+function buildProviderRequest(route, chat, currentFiles) {
+  const allowedFormats = ['openai', 'anthropic', 'gemini', 'ollama'];
+  const format = allowedFormats.includes(route.format) ? route.format : 'openai';
+  let history = (chat.messages || []).filter((message) => message.role === 'user' || message.role === 'model');
+  if (history.length && Array.isArray(currentFiles)) {
+    const last = history.length - 1;
+    history[last] = { ...history[last], files: currentFiles };
+  }
+  history = trimHistory(history);
+  const systemPrompt = (settings.systemPrompt || '').trim();
+  let url;
+  let body;
+
+  if (format === 'anthropic') {
+    url = endpoint(route.base, 'messages');
+    body = {
+      model: route.modelId,
+      max_tokens: 4096,
+      stream: true,
+      messages: history.map((message) => ({
+        role: message.role === 'model' ? 'assistant' : 'user',
+        content: anthropicContent(message)
+      }))
+    };
+    if (systemPrompt) body.system = systemPrompt;
+  } else if (format === 'gemini') {
+    const query = route.apiKey ? '?alt=sse&key=' + encodeURIComponent(route.apiKey) : '?alt=sse';
+    url = endpoint(route.base, 'models/' + encodeURIComponent(route.modelId) + ':streamGenerateContent') + query;
+    body = {
+      contents: history.map((message) => ({
+        role: message.role === 'model' ? 'model' : 'user',
+        parts: geminiParts(message)
+      }))
+    };
+    if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
+  } else if (format === 'ollama') {
+    url = endpoint(route.base, 'api/chat');
+    const messages = history.map(ollamaMessage);
+    if (systemPrompt) messages.unshift({ role: 'system', content: systemPrompt });
+    body = { model: route.modelId, messages, stream: true };
+  } else {
+    url = endpoint(route.base, 'chat/completions');
+    const messages = history.map((message) => ({
+      role: message.role === 'model' ? 'assistant' : 'user',
+      content: openAIContent(message)
+    }));
+    if (systemPrompt) messages.unshift({ role: 'system', content: systemPrompt });
+    body = { model: route.modelId, messages, stream: true };
+  }
+
+  return { url, headers: requestHeaders(route, format), body, format };
+}
+
+function extractResponseText(format, payload) {
+  if (!payload || typeof payload !== 'object') return '';
+  if (format === 'openai') {
+    const content = payload.choices && payload.choices[0] &&
+      ((payload.choices[0].delta && payload.choices[0].delta.content) ||
+       (payload.choices[0].message && payload.choices[0].message.content));
+    if (typeof content === 'string') return content;
+    if (Array.isArray(content)) return content.map((part) => part.text || '').join('');
+    return '';
+  }
+  if (format === 'anthropic') {
+    if (payload.type === 'content_block_delta' && payload.delta && payload.delta.type === 'text_delta') {
+      return payload.delta.text || '';
+    }
+    if (Array.isArray(payload.content)) {
+      return payload.content.map((part) => part.text || '').join('');
+    }
+    return '';
+  }
+  if (format === 'gemini') {
+    const parts = payload.candidates && payload.candidates[0] && payload.candidates[0].content &&
+      payload.candidates[0].content.parts;
+    return Array.isArray(parts) ? parts.map((part) => part.text || '').join('') : '';
+  }
+  if (format === 'ollama') {
+    return (payload.message && payload.message.content) || payload.response || '';
+  }
+  return '';
+}
+
+function parseProviderError(body) {
+  try {
+    const data = JSON.parse(body);
+    return (data.error && (data.error.message || data.error)) || data.message || body;
+  } catch { return body; }
+}
+
+async function consumeProviderResponse(response, format, onText) {
+  const contentType = response.headers && response.headers.get ? response.headers.get('content-type') || '' : '';
+  const isOllama = format === 'ollama';
+  if (!response.body || !response.body.getReader ||
+      (!isOllama && contentType && contentType.indexOf('text/event-stream') === -1)) {
+    const raw = await response.text();
+    if (!raw) return;
+    if (isOllama) {
+      raw.split(/\r?\n/).forEach((line) => {
+        if (!line.trim()) return;
+        try { onText(extractResponseText(format, JSON.parse(line))); } catch { /* skip malformed chunk */ }
+      });
+    } else {
+      try { onText(extractResponseText(format, JSON.parse(raw))); }
+      catch { throw new Error('The provider returned an unreadable response.'); }
+    }
+    return;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  const handleData = (data) => {
+    const value = data.trim();
+    if (!value || value === '[DONE]') return;
+    try { onText(extractResponseText(format, JSON.parse(value))); }
+    catch (error) {
+      if (error instanceof SyntaxError) return;
+      throw error;
+    }
+  };
+  const handleEvent = (block) => {
+    if (isOllama) {
+      block.split(/\r?\n/).forEach((line) => {
+        if (line.trim()) handleData(line);
+      });
+      return;
+    }
+    const data = block.split(/\r?\n/).filter((line) => line.indexOf('data:') === 0)
+      .map((line) => line.slice(5).trim()).join('\n');
+    if (data) handleData(data);
+  };
+
+  while (true) {
+    const result = await reader.read();
+    buffer += decoder.decode(result.value || new Uint8Array(), { stream: !result.done });
+    const blocks = buffer.split(isOllama ? /\r?\n/ : /\r?\n\r?\n/);
+    buffer = blocks.pop() || '';
+    blocks.forEach(handleEvent);
+    if (result.done) break;
+  }
+  if (buffer.trim()) handleEvent(buffer);
+}
+
+async function send() {
   const rawText = els.input.value.trim();
   if (!rawText && !attachments.length) return;
-  if (!connected || !session) {
-    toast('Not connected — open Settings and click Connect');
+
+  let route;
+  try { route = getSelectedRoute(); }
+  catch (error) {
+    toast(error.message);
+    openSettings();
+    return;
+  }
+  if (route.local) {
+    toast('Kumo models handle stock predictions. Enter a ticker or use /predict or /yoink.');
+    return;
+  }
+  if (!route.base) {
+    toast('Add a base URL to this provider before sending.');
     openSettings();
     return;
   }
 
-  // Unconditionally interrupt any active response by finalizing locally and sending immediately
-  finalizeStreaming();
+  if (activeRequestController) {
+    activeRequestController.abort();
+    finalizeStreaming();
+  }
 
   const text = rawText || 'Please analyze the attached file(s).';
-  const textBlocks = [];
-  const imageFiles = [];
-  const storedFiles = [];
-
-  for (const a of attachments) {
-    if (a.kind === 'text') {
-      textBlocks.push(`--- Attached file: ${a.name} ---\n${a.content}\n--- End of file: ${a.name} ---`);
-      storedFiles.push({ name: a.name, kind: 'text', content: a.content.slice(0, MAX_STORED_FILE_CHARS) });
-    } else if (a.kind === 'image') {
-      imageFiles.push(a);
-      storedFiles.push({ name: a.name, kind: 'image', mimeType: a.mimeType, data: a.data });
-    }
-  }
-  textBlocks.push(text);
-  const fullText = textBlocks.join('\n\n');
-
-  addUserBubble(rawText || '', attachments.map((a) => a.name), true);
-
-  let chat = activeChat();
-  if (!chat) chat = createChat();
+  const requestFiles = attachments.map((attachment) => attachment.kind === 'text'
+    ? { name: attachment.name, kind: 'text', content: attachment.content }
+    : { name: attachment.name, kind: 'image', mimeType: attachment.mimeType, data: attachment.data });
+  const storedFiles = requestFiles.map((file) => file.kind === 'text'
+    ? { ...file, content: file.content.slice(0, MAX_STORED_FILE_CHARS) }
+    : file);
+  const chat = activeChat() || createChat();
   chat.messages.push({ role: 'user', text, files: storedFiles });
   if (chat.title === 'New chat') {
-    chat.title = rawText ? rawText.slice(0, 48) : (attachments[0]?.name || 'New chat');
+    chat.title = rawText ? rawText.slice(0, 48) : (attachments[0] && attachments[0].name) || 'New chat';
   }
   saveChats();
+  renderChatList();
+  addUserBubble(rawText, attachments.map((attachment) => attachment.name), true);
   setLayout();
-
-  try {
-    for (const img of imageFiles) {
-      session.sendRealtimeInput({ video: { data: img.data, mimeType: img.mimeType } });
-    }
-    session.sendRealtimeInput({ text: fullText });
-  } catch (e) {
-    toast('Send failed: ' + (e?.message || e));
-    return;
-  }
 
   attachments = [];
   renderChips();
   els.input.value = '';
   autoResize();
-  sawInProgress = false;
-  pendingFinalize = false;
-  needsTurnSeparator = false;
-  showThinking();
-  scrollChat();
-}
 
-// ---------- receiving ----------
-function onMessage(msg) {
-  // Capture session resumption handle
-  const resUpdate = msg.sessionResumptionUpdate;
-  if (resUpdate) {
-    const handle = resUpdate.newHandle || resUpdate.handle;
-    if (handle) resumeHandle = handle;
-  }
-
-  const sc = msg.serverContent;
-  const status = sc?.interactionStatus ?? sc?.interaction_status ?? msg.interactionStatus ?? msg.interaction_status;
-  if (status === 'IN_PROGRESS') sawInProgress = true;
-
-  if (sc) {
-    const parts = sc.modelTurn?.parts || [];
-    for (const p of parts) {
-      // Never play or attach incoming audio bytes (p.inlineData) — pure text mode
-      if (p.thought && p.text) {
-        appendThought(p.text);
-      } else if (p.text && !p.inlineData) {
-        appendModelText(p.text);
-      }
+  const controller = new AbortController();
+  activeRequestController = controller;
+  setRequestStatus(true);
+  showPendingIndicator();
+  try {
+    const request = buildProviderRequest(route, chat, requestFiles);
+    const response = await fetch(request.url, {
+      method: 'POST',
+      headers: request.headers,
+      body: JSON.stringify(request.body),
+      signal: controller.signal
+    });
+    if (!response.ok) {
+      const detail = parseProviderError((await response.text()).slice(0, 1000));
+      throw new Error('Provider returned ' + response.status + (detail ? ': ' + detail : ''));
     }
-
-    if (sc.outputTranscription?.text) {
-      appendModelText(sc.outputTranscription.text);
-    }
-
-    if (sc.interrupted) {
-      finalizeStreaming();
-      return;
-    }
-
-    if (sc.turnComplete) {
-      if (status === 'IDLE' || sc.waitingForInput) {
-        finalizeStreaming();
-      } else if (status === 'IN_PROGRESS' || (sawInProgress && !status)) {
-        pendingFinalize = true;
-        needsTurnSeparator = true;
-        showBgWorking();
-      } else {
-        finalizeStreaming();
-      }
-      return;
-    }
-
-    if (sc.waitingForInput && (pendingFinalize || curMsgEl)) {
-      finalizeStreaming();
-      return;
-    }
-  }
-
-  if (status === 'IDLE' && (pendingFinalize || curMsgEl)) {
+    await consumeProviderResponse(response, request.format, (chunk) => {
+      if (activeRequestController === controller) appendModelText(chunk);
+    });
     finalizeStreaming();
-  }
-
-  if (msg.goAway) {
-    addSystemNote('Server closing soon — will seamlessly reconnect…');
-  }
-}
-
-function ensureModelBubble() {
-  if (curMsgEl) return;
-  hideThinking();
-
-  const wrap = document.createElement('div');
-  wrap.className = 'msg assistant';
-
-  const row = document.createElement('div');
-  row.className = 'assistant-row';
-  row.innerHTML = SPARKLE_SVG;
-
-  const bubble = document.createElement('div');
-  bubble.className = 'bubble streaming-cursor';
-
-  const md = document.createElement('div');
-  md.className = 'md';
-
-  bubble.appendChild(md);
-  row.appendChild(bubble);
-  wrap.appendChild(row);
-  els.chatView.appendChild(wrap);
-
-  curMsgEl = wrap;
-  curMdEl = md;
-  curBuf = '';
-  curThinkDetails = null;
-  curThinkBody = null;
-  curThinkBuf = '';
-  scrollChat();
-}
-
-function appendModelText(t) {
-  if (!t) return;
-  ensureModelBubble();
-  hideBgWorking();
-  if (needsTurnSeparator && curBuf && !/\s$/.test(curBuf) && !/^\s/.test(t)) {
-    curBuf += '\n\n';
-  }
-  needsTurnSeparator = false;
-  curBuf += t;
-  queueRender();
-}
-
-function appendThought(t) {
-  if (!t) return;
-  ensureModelBubble();
-  hideBgWorking();
-  if (!curThinkDetails) {
-    curThinkDetails = document.createElement('details');
-    curThinkDetails.className = 'thinking';
-    curThinkDetails.open = true;
-    curThinkDetails.innerHTML = '<summary>Thinking</summary><div class="think-body"></div>';
-    curThinkBody = curThinkDetails.querySelector('.think-body');
-    curMsgEl.querySelector('.bubble').prepend(curThinkDetails);
-  }
-  curThinkBuf += t;
-  curThinkBody.textContent = curThinkBuf;
-  scrollChat();
-}
-
-function queueRender() {
-  if (renderQueued) return;
-  renderQueued = true;
-  requestAnimationFrame(() => {
-    renderQueued = false;
-    if (curMdEl) renderMarkdown(curMdEl, curBuf, false);
-    scrollChat();
-  });
-}
-
-function finalizeStreaming() {
-  if (!curMsgEl) {
-    pendingFinalize = false;
-    sawInProgress = false;
-    needsTurnSeparator = false;
-    hideBgWorking();
-    hideThinking();
-    return;
-  }
-
-  hideBgWorking();
-  curMsgEl.querySelector('.bubble')?.classList.remove('streaming-cursor');
-  if (curThinkDetails) curThinkDetails.open = false;
-  if (curMdEl) renderMarkdown(curMdEl, curBuf, true);
-
-  const text = curBuf.trim();
-  const thinking = curThinkBuf.trim();
-  const wrap = curMsgEl;
-
-  curMsgEl = null;
-  curMdEl = null;
-  curBuf = '';
-  curThinkDetails = null;
-  curThinkBody = null;
-  curThinkBuf = '';
-  pendingFinalize = false;
-  sawInProgress = false;
-  needsTurnSeparator = false;
-  hideThinking();
-
-  if (text || thinking) {
-    if (text) {
-      const bar = document.createElement('div');
-      bar.className = 'msg-actions';
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.innerHTML = `${COPY_SVG} Copy`;
-      btn.onclick = () => {
-        navigator.clipboard.writeText(text);
-        btn.textContent = 'Copied!';
-        setTimeout(() => { btn.innerHTML = `${COPY_SVG} Copy`; }, 1500);
-      };
-      bar.appendChild(btn);
-      wrap.appendChild(bar);
+  } catch (error) {
+    if (error && error.name === 'AbortError') {
+      if (activeRequestController === controller) finalizeStreaming();
+    } else {
+      const message = error && error.message ? error.message : String(error);
+      appendModelText('Request failed: ' + message);
+      finalizeStreaming();
+      toast(message);
     }
-
-    const chat = activeChat();
-    if (chat) {
-      chat.messages.push({ role: 'model', text, thinking });
-      saveChats();
+  } finally {
+    if (activeRequestController === controller) {
+      activeRequestController = null;
+      setRequestStatus(false);
     }
-  } else {
-    wrap.remove();
   }
-  scrollChat();
 }
 
 // ---------- message DOM ----------
@@ -902,7 +745,7 @@ function addUserBubble(text, fileNames, scroll) {
   if (scroll) scrollChat();
 }
 
-function addModelBubble(text, thinking, scroll) {
+function addModelBubble(text, scroll) {
   const wrap = document.createElement('div');
   wrap.className = 'msg assistant';
 
@@ -912,13 +755,6 @@ function addModelBubble(text, thinking, scroll) {
 
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
-
-  if (thinking) {
-    const d = document.createElement('details');
-    d.className = 'thinking';
-    d.innerHTML = `<summary>Thinking</summary><div class="think-body">${escapeHtml(thinking)}</div>`;
-    bubble.appendChild(d);
-  }
 
   const md = document.createElement('div');
   md.className = 'md';
@@ -947,47 +783,113 @@ function addModelBubble(text, thinking, scroll) {
   if (scroll) scrollChat();
 }
 
-function addSystemNote(text) {
-  const d = document.createElement('div');
-  d.className = 'system-note';
-  d.textContent = text;
-  els.chatView.appendChild(d);
-  scrollChat();
-}
-
-function showThinking() {
-  hideThinking();
+function showPendingIndicator() {
+  hidePendingIndicator();
   const row = document.createElement('div');
-  row.className = 'dots-row';
+  row.className = 'response-loading';
+  row.setAttribute('aria-label', 'Waiting for response');
   row.innerHTML = `${SPARKLE_SVG}<div class="dots"><span></span><span></span><span></span></div>`;
-  thinkingEl = row;
-  els.chatView.appendChild(thinkingEl);
+  pendingEl = row;
+  els.chatView.appendChild(pendingEl);
 }
 
-function hideThinking() {
-  if (thinkingEl) {
-    thinkingEl.remove();
-    thinkingEl = null;
+function hidePendingIndicator() {
+  if (pendingEl) {
+    pendingEl.remove();
+    pendingEl = null;
   }
 }
 
-function showBgWorking() {
-  if (!curMsgEl || bgWorkingEl) return;
-  const bubble = curMsgEl.querySelector('.bubble');
-  if (!bubble) return;
-  const el = document.createElement('div');
-  el.className = 'bg-working';
-  el.innerHTML = `<div class="dots"><span></span><span></span><span></span></div><span>Thinking in background…</span>`;
-  bubble.appendChild(el);
-  bgWorkingEl = el;
+function ensureModelBubble() {
+  if (curMsgEl) return;
+  hidePendingIndicator();
+  const wrap = document.createElement('div');
+  wrap.className = 'msg assistant';
+
+  const row = document.createElement('div');
+  row.className = 'assistant-row';
+  row.innerHTML = SPARKLE_SVG;
+
+  const bubble = document.createElement('div');
+  bubble.className = 'bubble streaming-cursor';
+  const md = document.createElement('div');
+  md.className = 'md';
+  bubble.appendChild(md);
+  row.appendChild(bubble);
+  wrap.appendChild(row);
+  els.chatView.appendChild(wrap);
+
+  curMsgEl = wrap;
+  curMdEl = md;
+  curBuf = '';
   scrollChat();
 }
 
-function hideBgWorking() {
-  if (bgWorkingEl) {
-    bgWorkingEl.remove();
-    bgWorkingEl = null;
+function appendModelText(text) {
+  if (!text) return;
+  ensureModelBubble();
+  curBuf += text;
+  queueRender();
+}
+
+function queueRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => {
+    renderQueued = false;
+    if (curMdEl) renderMarkdown(curMdEl, curBuf, false);
+    scrollChat();
+  });
+}
+
+function finalizeStreaming() {
+  hidePendingIndicator();
+  if (!curMsgEl) return;
+  curMsgEl.querySelector('.bubble')?.classList.remove('streaming-cursor');
+  if (curMdEl) renderMarkdown(curMdEl, curBuf, true);
+
+  const text = curBuf.trim();
+  const wrap = curMsgEl;
+  curMsgEl = null;
+  curMdEl = null;
+  curBuf = '';
+
+  if (text) {
+    const bar = document.createElement('div');
+    bar.className = 'msg-actions';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.innerHTML = `${COPY_SVG} Copy`;
+    btn.onclick = () => {
+      navigator.clipboard.writeText(text);
+      btn.textContent = 'Copied!';
+      setTimeout(() => { btn.innerHTML = `${COPY_SVG} Copy`; }, 1500);
+    };
+    bar.appendChild(btn);
+    wrap.appendChild(bar);
+
+    const chat = activeChat();
+    if (chat) {
+      chat.messages.push({ role: 'model', text });
+      saveChats();
+      renderChatList();
+    }
+  } else {
+    wrap.remove();
   }
+  scrollChat();
+}
+
+function appendAssistantMessage(text) {
+  const chat = activeChat() || createChat();
+  const answer = String(text || '').trim();
+  if (!answer) return;
+  chat.messages.push({ role: 'model', text: answer });
+  if (chat.title === 'New chat') chat.title = answer.slice(0, 48);
+  saveChats();
+  addModelBubble(answer, true);
+  renderChatList();
+  setLayout();
 }
 
 // ---------- files ----------
@@ -1077,7 +979,10 @@ function autoResize() {
 // ---------- modals & menus ----------
 function openSettings() { els.settingsModal.classList.add('open'); }
 function closeSettings() { els.settingsModal.classList.remove('open'); }
-function closeMenus() { document.querySelectorAll('.menu').forEach((m) => m.classList.remove('open')); els.thinkingSubWrap?.classList.remove('sub-open'); els.autoBtn?.classList.remove('open'); }
+function closeMenus() {
+  document.querySelectorAll('.menu').forEach((menu) => menu.classList.remove('open'));
+  els.autoBtn?.classList.remove('open');
+}
 
 // ---------- events ----------
 els.input.addEventListener('keydown', (e) => {
@@ -1129,52 +1034,6 @@ els.autoBtn.addEventListener('click', (e) => {
   }
 });
 
-document.querySelectorAll('#autoMenu button[data-model]').forEach((b) => {
-  b.addEventListener('click', async () => {
-    closeMenus();
-    if (b.dataset.model === settings.model) return;
-    settings.model = b.dataset.model;
-    saveSettings();
-    if (connected || connecting) {
-      toast('Switching model — reconnecting with your chat context…');
-      disconnect();
-      needsReseed = true;
-      await new Promise((r) => setTimeout(r, 150));
-      connect();
-    }
-  });
-});
-
-function positionSubmenu() {
-  const sub = document.getElementById('thinkingSubmenu');
-  if (!sub || !els.autoMenu) return;
-  const menuRect = els.autoMenu.getBoundingClientRect();
-  sub.classList.toggle('flip-left', menuRect.right + 170 > window.innerWidth);
-}
-els.thinkingSubWrap.addEventListener('mouseenter', positionSubmenu);
-els.thinkingTrigger.addEventListener('click', (e) => {
-  e.stopPropagation();
-  positionSubmenu();
-  els.thinkingSubWrap.classList.toggle('sub-open');
-});
-
-document.querySelectorAll('#thinkingSubmenu button[data-level]').forEach((b) => {
-  b.addEventListener('click', async (e) => {
-    e.stopPropagation();
-    closeMenus();
-    if (b.dataset.level === settings.thinkingLevel) return;
-    settings.thinkingLevel = b.dataset.level;
-    saveSettings();
-    if (connected || connecting) {
-      toast(`Thinking level: ${settings.thinkingLevel} — updating session…`);
-      disconnect();
-      needsReseed = true;
-      await new Promise((r) => setTimeout(r, 150));
-      connect();
-    }
-  });
-});
-
 document.addEventListener('click', (e) => {
   if (!e.target.closest('.composerWrap')) closeMenus();
   if (e.target.classList.contains('overlay')) e.target.classList.remove('open');
@@ -1209,22 +1068,8 @@ document.addEventListener('keydown', (e) => {
 
 // settings
 els.closeSettings.addEventListener('click', closeSettings);
-els.toggleKeyVis.addEventListener('click', () => {
-  const hidden = els.apiKeyInput.type === 'password';
-  els.apiKeyInput.type = hidden ? 'text' : 'password';
-  els.toggleKeyVis.textContent = hidden ? 'Hide' : 'Show';
-});
-els.connectBtn.addEventListener('click', () => {
-  if (connected) {
-    disconnect();
-    addSystemNote('Disconnected.');
-  } else {
-    connect();
-  }
-});
-[els.apiKeyInput, els.systemPromptInput].forEach((el) =>
-  el.addEventListener('input', saveSettings)
-);
+els.apiKeyInput.addEventListener('input', saveSettings);
+els.systemPromptInput.addEventListener('input', saveSettings);
 
 // drag & drop
 let dragDepth = 0;
@@ -1263,6 +1108,10 @@ function setNeonActive(on) {
   neonActive = false;
 })();
 
+window.SBChat = {
+  appendAssistantMessage: appendAssistantMessage
+};
+
 // ---------- init ----------
 loadSettings();
 loadChats();
@@ -1270,6 +1119,6 @@ if (!activeChat()) createChat();
 renderChatList();
 renderStoredMessages();
 setLayout();
-setStatus('off');
+setRequestStatus(false);
 autoResize();
 // settings modal intentionally not auto-opened on load (StonkBot change)
