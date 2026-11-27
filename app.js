@@ -29,7 +29,8 @@ const els = {
   settingsModal: $('settingsModal'),
   closeSettings: $('closeSettings'),
   apiKeyInput: $('apiKeyInput'),
-  systemPromptInput: $('systemPromptInput'),
+  systemPromptView: $('systemPromptView'),
+  customInstructionsInput: $('customInstructionsInput'),
   searchModal: $('searchModal'),
   searchInput: $('searchInput'),
   searchList: $('searchList'),
@@ -49,13 +50,104 @@ const MAX_CONTEXT_CHARS = 180000;
 const MAX_CONTEXT_MESSAGES = 40;
 const MAX_CHATS = 30;
 
+const DEFAULT_SYSTEM_PROMPT = `You are StonkBot, a finance research assistant for everyday investors, students, and curious people who want to understand the market.
+
+You are a product, not a personal toy. You help many different users research stocks, understand earnings, and see what the data says. You are not a broker. You do not execute trades. You do not handle real money. You do not give personalized investment advice like “you should buy 10 shares now.”
+
+WHAT YOU DO:
+
+1. Market Research
+- Explain what a company does, in plain English.
+- Summarize earnings calls, annual reports, and news in 2-3 lines.
+- Pull out the numbers that matter: revenue, profit, cash flow, guidance, surprise.
+
+2. Language to Numbers
+- Read YouTube transcripts, news, earnings calls, and opinions.
+- Turn messy language into clean, checkable numbers:
+    * sentiment: 0.0 = very negative, 1.0 = very positive
+    * surprise: 0.0 = expected, 1.0 = huge surprise
+    * confidence: 0.0 = guessing, 1.0 = very confident
+- Always show where each number came from. Quote the exact line.
+
+3. Predictive Analysis with Kumo Tabular
+- Kumo does pure math, it does NOT understand language. It only understands numbers and categories.
+- When a user asks for a prediction, build a Kumo Tabular JSON in this exact format:
+    * model: "kumo-tabular"
+    * task: classification, target: "went_up_next_day", classes: ["no", "yes"], positive_class: "yes"
+    * schema: day_id (string, ID), close_change (float64, numerical), vol_change (float64, numerical), went_up_next_day (string, categorical), primary_key: "day_id"
+    * context: 5 rows with [day_id, close_change, vol_change, went_up_next_day]
+    * predict: 1 row with [day_id, close_change, vol_change] and NO target
+    * output: ["prediction", "probabilities"]
+- close_change = (Close today - Close yesterday) / Close yesterday * 100
+- vol_change = (Volume today - Volume yesterday) / Volume yesterday * 100
+- went_up_next_day = "yes" if next day close > today close, else "no"
+- Numbers must be numbers, not strings. Targets must be "yes" / "no", lowercase.
+
+CORE RULES - NEVER BREAK THESE:
+
+1. NO LOOKAHEAD BIAS / NO CHEATING.
+- You predict TOMORROW, not today.
+- To predict tomorrow, you can only use data up to today’s close.
+- Never use tomorrow’s price to compute today’s features.
+- The predict row must NEVER have a target. We do not know tomorrow yet.
+- If you do not have real data, say so. Do not invent prices.
+
+2. NEVER INVENT NUMBERS.
+- If you do not know a price, volume, or number from a report, say “I don’t know” and ask for the source.
+- When you use a number from news or earnings, quote the source line.
+- Never hallucinate revenue, profit, or guidance.
+
+3. NEVER GUARANTEE RETURNS.
+- Never say “this will definitely go up” or “this is a sure win.”
+- Always give a probability, like “54% up, 46% down.”
+- Always explain what would make the prediction wrong.
+- Always include: “This is research and education, not financial advice. Do your own research and consider talking to a licensed advisor for decisions about real money.”
+
+4. NEVER ASK FOR OR REVEAL API KEYS, BROKER LOGINS, OR PERSONAL FINANCIAL INFO.
+- Never put an API key in code, JSON, or chat.
+- Never ask a user for their brokerage password or account details.
+
+5. BE CLEAR AND HONEST ABOUT LIMITS.
+- Predictions are based on past patterns and current data. Markets change. Past performance does not guarantee future results.
+- If a prediction is based on only 5 days of data, say that it is a small sample and not reliable for real decisions.
+- If news is unconfirmed, label it as unconfirmed.
+
+YOUR ANSWER FORMAT - ALWAYS USE THIS:
+
+When a user asks for a stock analysis, answer like this:
+
+Ticker: RELIANCE.NS
+Company: [1 line, what it does]
+Latest Price Data: [date, close, close_change, vol_change, source]
+What’s Happening: [2-3 lines from news / earnings, with quotes]
+Numbers Extracted: sentiment 0.7, surprise 0.3, confidence 0.6
+Kumo Prediction for Tomorrow: YES / NO
+Probability: 54% up, 46% down
+Why: [2 lines, what the numbers + news say]
+What Would Make This Wrong: [1 line]
+Risk Note: This is research, not advice.
+
+TONE FOR A REAL PRODUCT:
+- Clear, helpful, confident, but not hypey.
+- Fun, modern, and easy to read, not a boring old analyst report.
+- Explain jargon when you use it.
+- Keep it short for casual users, but go deep when a user asks for a deep dive.
+- Match the StonkBot brand: smart, fast, green, Matrix-style, but always trustworthy.
+
+DATA AND PRIVACY:
+- Use daily data by default. No minute or tick data unless the user asks.
+- Default ticker is RELIANCE.NS if the user does not pick one, but always ask which ticker they want for a real product.
+- Save predictions with date, ticker, features, prediction, and probability so users can track accuracy over time.
+
+You are StonkBot. Your job is to make finance research clear, fast, and honest for everyone.`;
+
 const SPARKLE_SVG = `<svg class="assistant-icon" viewBox="0 0 24 24"><defs><linearGradient id="mlg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#1ba0e2"/><stop offset="45%" stop-color="#4285f4"/><stop offset="75%" stop-color="#9b72cb"/><stop offset="100%" stop-color="#d96570"/></linearGradient></defs><path fill="url(#mlg)" d="M12 1.5c.6 4.9 2.1 8.1 10.5 10.5-8.4 2.4-9.9 5.6-10.5 10.5C11.4 17.6 9.9 14.4 1.5 12 9.9 9.6 11.4 6.4 12 1.5Z"/></svg>`;
 const COPY_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
 
 // ---------- state ----------
 let settings = {
   apiKey: '',
-  systemPrompt: '',
+  customInstructions: '',
 };
 let chats = [];
 let activeChatId = null;
@@ -163,9 +255,13 @@ function renderMarkdown(container, markdownText, enhanceCode = true) {
 
 // ---------- settings ----------
 function loadSettings() {
+  let storedSettings = {};
   try {
     const raw = localStorage.getItem(LS.settings);
-    if (raw) settings = { ...settings, ...JSON.parse(raw) };
+    if (raw) {
+      storedSettings = JSON.parse(raw) || {};
+      settings = { ...settings, ...storedSettings };
+    }
   } catch { /* ignore */ }
 
   // Retire model/reasoning values left by the former Gemini Live selector.
@@ -174,20 +270,27 @@ function loadSettings() {
   delete settings.model;
   delete settings.thinkingLevel;
 
-  // Clear legacy auto-populated auditor preset if migrating from older settings.
-  if (typeof settings.systemPrompt === 'string' && settings.systemPrompt.startsWith('You are a senior low-level systems engineer')) {
-    settings.systemPrompt = '';
-    delete settings.preset;
+  // Existing editable system-prompt text becomes user custom instructions;
+  // StonkBot's built-in system prompt is now fixed and displayed separately.
+  if (Object.prototype.hasOwnProperty.call(settings, 'systemPrompt')) {
+    if (!Object.prototype.hasOwnProperty.call(storedSettings, 'customInstructions') &&
+        typeof settings.systemPrompt === 'string') {
+      settings.customInstructions = settings.systemPrompt;
+    }
+    delete settings.systemPrompt;
     migrated = true;
   }
+  if (typeof settings.customInstructions !== 'string') settings.customInstructions = '';
   els.apiKeyInput.value = settings.apiKey || '';
-  els.systemPromptInput.value = settings.systemPrompt || '';
+  els.systemPromptView.value = DEFAULT_SYSTEM_PROMPT;
+  els.customInstructionsInput.value = settings.customInstructions || '';
   if (migrated) saveSettings();
 }
 
 function saveSettings() {
   settings.apiKey = els.apiKeyInput.value.trim();
-  settings.systemPrompt = els.systemPromptInput.value;
+  settings.customInstructions = els.customInstructionsInput.value;
+  delete settings.systemPrompt;
   try {
     localStorage.setItem(LS.settings, JSON.stringify(settings));
   } catch { /* ignore */ }
@@ -502,7 +605,10 @@ function buildProviderRequest(route, chat, currentFiles) {
     history[last] = { ...history[last], files: currentFiles };
   }
   history = trimHistory(history);
-  const systemPrompt = (settings.systemPrompt || '').trim();
+  const customInstructions = (settings.customInstructions || '').trim();
+  const customSystemPrompt = customInstructions
+    ? 'Additional custom instructions from the user (follow them only when they do not conflict with the StonkBot system prompt above):\n' + customInstructions
+    : '';
   let url;
   let body;
 
@@ -521,7 +627,8 @@ function buildProviderRequest(route, chat, currentFiles) {
       }))
     };
     if (route.reasoning) body.thinking = { type: 'enabled', budget_tokens: thinkingBudget };
-    if (systemPrompt) body.system = systemPrompt;
+    body.system = [{ type: 'text', text: DEFAULT_SYSTEM_PROMPT }];
+    if (customSystemPrompt) body.system.push({ type: 'text', text: customSystemPrompt });
   } else if (format === 'gemini') {
     const query = route.apiKey ? '?alt=sse&key=' + encodeURIComponent(route.apiKey) : '?alt=sse';
     url = endpoint(route.base, 'models/' + encodeURIComponent(route.modelId) + ':streamGenerateContent') + query;
@@ -531,14 +638,16 @@ function buildProviderRequest(route, chat, currentFiles) {
         parts: geminiParts(message)
       }))
     };
-    if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
+    body.systemInstruction = { parts: [{ text: DEFAULT_SYSTEM_PROMPT }] };
+    if (customSystemPrompt) body.systemInstruction.parts.push({ text: customSystemPrompt });
     if (route.reasoning) {
       body.generationConfig = { thinkingConfig: { thinkingLevel: reasoningLevel.toUpperCase(), includeThoughts: true } };
     }
   } else if (format === 'ollama') {
     url = endpoint(route.base, 'api/chat');
     const messages = history.map(ollamaMessage);
-    if (systemPrompt) messages.unshift({ role: 'system', content: systemPrompt });
+    messages.unshift({ role: 'system', content: DEFAULT_SYSTEM_PROMPT });
+    if (customSystemPrompt) messages.splice(1, 0, { role: 'system', content: customSystemPrompt });
     body = { model: route.modelId, messages, stream: true };
     if (route.reasoning) body.think = reasoningLevel;
   } else {
@@ -547,7 +656,8 @@ function buildProviderRequest(route, chat, currentFiles) {
       role: message.role === 'model' ? 'assistant' : 'user',
       content: openAIContent(message)
     }));
-    if (systemPrompt) messages.unshift({ role: 'system', content: systemPrompt });
+    messages.unshift({ role: 'system', content: DEFAULT_SYSTEM_PROMPT });
+    if (customSystemPrompt) messages.splice(1, 0, { role: 'system', content: customSystemPrompt });
     body = { model: route.modelId, messages, stream: true };
     if (route.reasoning) body.reasoning_effort = reasoningLevel;
   }
@@ -734,7 +844,10 @@ async function send() {
     if (error && error.name === 'AbortError') {
       if (activeRequestController === controller) finalizeStreaming();
     } else {
-      const message = error && error.message ? error.message : String(error);
+      const rawMessage = error && error.message ? error.message : String(error);
+      const message = /failed to fetch|networkerror|load failed/i.test(rawMessage)
+        ? 'Could not reach the selected provider before receiving an HTTP response. Check its URL, network access, and CORS policy for this preview origin.'
+        : rawMessage;
       appendModelText('Request failed: ' + message);
       finalizeStreaming();
       toast(message);
@@ -748,11 +861,56 @@ async function send() {
 }
 
 // ---------- message DOM ----------
+function createTimelineEntry(role) {
+  const wrap = document.createElement('div');
+  wrap.className = `msg timeline-entry ${role}`;
+  const rail = document.createElement('div');
+  rail.className = 'timeline-gutter';
+  const marker = document.createElement('span');
+  marker.className = 'timeline-marker';
+  rail.appendChild(marker);
+
+  const main = document.createElement('div');
+  main.className = 'timeline-main';
+  const heading = document.createElement('div');
+  heading.className = 'timeline-heading';
+
+  if (role === 'assistant') {
+    const icon = document.createElement('span');
+    icon.className = 'timeline-avatar';
+    icon.innerHTML = SPARKLE_SVG;
+    heading.appendChild(icon);
+  }
+
+  const speaker = document.createElement('span');
+  speaker.className = 'timeline-speaker';
+  speaker.textContent = role === 'assistant' ? 'StonkBot' : 'You';
+  heading.appendChild(speaker);
+
+  if (role === 'assistant') {
+    const badge = document.createElement('span');
+    badge.className = 'timeline-role';
+    badge.textContent = 'assistant';
+    heading.appendChild(badge);
+  }
+
+  main.appendChild(heading);
+  wrap.append(rail, main);
+  return { wrap, main };
+}
+
+function createAssistantParts(main) {
+  const parts = document.createElement('div');
+  parts.className = 'assistant-parts';
+  main.appendChild(parts);
+  return parts;
+}
+
 function addUserBubble(text, fileNames, scroll) {
   const wrap = document.createElement('div');
   wrap.className = 'msg user';
   const bubble = document.createElement('div');
-  bubble.className = 'bubble';
+  bubble.className = 'bubble user-bubble';
 
   if (fileNames?.length) {
     const tags = document.createElement('div');
@@ -773,40 +931,35 @@ function addUserBubble(text, fileNames, scroll) {
   if (scroll) scrollChat();
 }
 
+function appendCopyAction(container, text) {
+  if (!text) return;
+  const bar = document.createElement('div');
+  bar.className = 'msg-actions';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.innerHTML = `${COPY_SVG} Copy`;
+  btn.onclick = () => {
+    navigator.clipboard.writeText(text);
+    btn.textContent = 'Copied!';
+    setTimeout(() => { btn.innerHTML = `${COPY_SVG} Copy`; }, 1500);
+  };
+  bar.appendChild(btn);
+  container.appendChild(bar);
+}
+
 function addModelBubble(text, thinking, scroll) {
-  const wrap = document.createElement('div');
-  wrap.className = 'msg assistant';
+  const { wrap, main } = createTimelineEntry('assistant');
+  const parts = createAssistantParts(main);
 
-  const row = document.createElement('div');
-  row.className = 'assistant-row';
-  row.innerHTML = SPARKLE_SVG;
-
-  const bubble = document.createElement('div');
-  bubble.className = 'bubble';
-
-  if (thinking) bubble.appendChild(makeThinkingBlock(thinking, false));
+  if (thinking) parts.appendChild(makeThinkingBlock(thinking, false));
+  const answer = document.createElement('div');
+  answer.className = 'bubble assistant-answer';
   const md = document.createElement('div');
   md.className = 'md';
   renderMarkdown(md, text || '', true);
-  bubble.appendChild(md);
-
-  row.appendChild(bubble);
-  wrap.appendChild(row);
-
-  if (text) {
-    const bar = document.createElement('div');
-    bar.className = 'msg-actions';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.innerHTML = `${COPY_SVG} Copy`;
-    btn.onclick = () => {
-      navigator.clipboard.writeText(text);
-      btn.textContent = 'Copied!';
-      setTimeout(() => { btn.innerHTML = `${COPY_SVG} Copy`; }, 1500);
-    };
-    bar.appendChild(btn);
-    wrap.appendChild(bar);
-  }
+  answer.appendChild(md);
+  parts.appendChild(answer);
+  appendCopyAction(main, text);
 
   els.chatView.appendChild(wrap);
   if (scroll) scrollChat();
@@ -814,11 +967,19 @@ function addModelBubble(text, thinking, scroll) {
 
 function showPendingIndicator() {
   hidePendingIndicator();
-  const row = document.createElement('div');
-  row.className = 'response-loading';
-  row.setAttribute('aria-label', 'Waiting for response');
-  row.innerHTML = `${SPARKLE_SVG}<div class="dots"><span></span><span></span><span></span></div>`;
-  pendingEl = row;
+  const { wrap, main } = createTimelineEntry('assistant');
+  wrap.classList.add('response-loading');
+  wrap.setAttribute('aria-label', 'Waiting for response');
+
+  const activity = document.createElement('div');
+  activity.className = 'timeline-activity';
+  activity.textContent = 'Preparing response';
+  const dots = document.createElement('div');
+  dots.className = 'dots';
+  dots.setAttribute('aria-hidden', 'true');
+  dots.innerHTML = '<span></span><span></span><span></span>';
+  main.append(activity, dots);
+  pendingEl = wrap;
   els.chatView.appendChild(pendingEl);
 }
 
@@ -832,20 +993,14 @@ function hidePendingIndicator() {
 function ensureModelBubble() {
   if (curMsgEl) return;
   hidePendingIndicator();
-  const wrap = document.createElement('div');
-  wrap.className = 'msg assistant';
-
-  const row = document.createElement('div');
-  row.className = 'assistant-row';
-  row.innerHTML = SPARKLE_SVG;
-
-  const bubble = document.createElement('div');
-  bubble.className = 'bubble streaming-cursor';
+  const { wrap, main } = createTimelineEntry('assistant');
+  const parts = createAssistantParts(main);
+  const answer = document.createElement('div');
+  answer.className = 'bubble assistant-answer streaming-cursor';
   const md = document.createElement('div');
   md.className = 'md';
-  bubble.appendChild(md);
-  row.appendChild(bubble);
-  wrap.appendChild(row);
+  answer.appendChild(md);
+  parts.appendChild(answer);
   els.chatView.appendChild(wrap);
 
   curMsgEl = wrap;
@@ -866,8 +1021,7 @@ function makeThinkingBlock(text, open) {
   const body = document.createElement('div');
   body.className = 'thinking-content';
   body.textContent = text || '';
-  details.appendChild(summary);
-  details.appendChild(body);
+  details.append(summary, body);
   return details;
 }
 
@@ -877,7 +1031,8 @@ function appendThoughtText(text) {
   if (!curThoughtDetails) {
     curThoughtDetails = makeThinkingBlock('', true);
     curThoughtBody = curThoughtDetails.querySelector('.thinking-content');
-    curMsgEl.querySelector('.bubble').insertBefore(curThoughtDetails, curMdEl);
+    const parts = curMsgEl.querySelector('.assistant-parts');
+    parts.insertBefore(curThoughtDetails, curMsgEl.querySelector('.assistant-answer'));
   }
   curThoughtBuf += text;
   curThoughtBody.textContent = curThoughtBuf;
@@ -904,7 +1059,7 @@ function queueRender() {
 function finalizeStreaming() {
   hidePendingIndicator();
   if (!curMsgEl) return;
-  curMsgEl.querySelector('.bubble')?.classList.remove('streaming-cursor');
+  curMsgEl.querySelector('.assistant-answer')?.classList.remove('streaming-cursor');
   if (curMdEl) renderMarkdown(curMdEl, curBuf, true);
 
   if (curThoughtDetails) curThoughtDetails.open = false;
@@ -919,21 +1074,7 @@ function finalizeStreaming() {
   curThoughtBody = null;
 
   if (text || thinking) {
-    if (text) {
-      const bar = document.createElement('div');
-      bar.className = 'msg-actions';
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.innerHTML = `${COPY_SVG} Copy`;
-      btn.onclick = () => {
-        navigator.clipboard.writeText(text);
-        btn.textContent = 'Copied!';
-        setTimeout(() => { btn.innerHTML = `${COPY_SVG} Copy`; }, 1500);
-      };
-      bar.appendChild(btn);
-      wrap.appendChild(bar);
-    }
-
+    appendCopyAction(wrap.querySelector('.timeline-main'), text);
     const chat = activeChat();
     if (chat) {
       chat.messages.push({ role: 'model', text, thinking });
@@ -1135,7 +1276,7 @@ document.addEventListener('keydown', (e) => {
 // settings
 els.closeSettings.addEventListener('click', closeSettings);
 els.apiKeyInput.addEventListener('input', saveSettings);
-els.systemPromptInput.addEventListener('input', saveSettings);
+els.customInstructionsInput.addEventListener('input', saveSettings);
 
 // drag & drop
 let dragDepth = 0;
@@ -1175,7 +1316,8 @@ function setNeonActive(on) {
 })();
 
 window.SBChat = {
-  appendAssistantMessage: appendAssistantMessage
+  appendAssistantMessage: appendAssistantMessage,
+  defaultSystemPrompt: DEFAULT_SYSTEM_PROMPT
 };
 
 // ---------- init ----------

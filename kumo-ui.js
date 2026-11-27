@@ -13,9 +13,11 @@
     rootDir: '~/StonkBot',
     installVariant: 'large',
     selectedVariant: '',
+    modelsDir: '',
     task: 'classification'
   };
   var installedModels = [];
+  var activeModelsDir = '';
 
   try {
     var saved = JSON.parse(localStorage.getItem(LS_KUMO) || 'null');
@@ -26,6 +28,7 @@
       else if (saved.variant) cfg.installVariant = saved.variant;
       if (saved.selectedVariant) cfg.selectedVariant = saved.selectedVariant;
       else if (saved.variant) cfg.selectedVariant = saved.variant;
+      if (saved.modelsDir) cfg.modelsDir = saved.modelsDir;
       if (saved.task) cfg.task = saved.task;
     }
   } catch (e) {}
@@ -40,6 +43,7 @@
         rootDir: cfg.rootDir,
         installVariant: cfg.installVariant,
         selectedVariant: cfg.selectedVariant,
+        modelsDir: cfg.modelsDir,
         task: cfg.task
       }));
     } catch (e) {}
@@ -138,9 +142,16 @@
     syncChatModel();
   }
 
-  function listInstalled() {
-    return api('/api/models').then(function (res) {
+  function listInstalled(folder) {
+    var requested = typeof folder === 'string' ? folder.trim() : (cfg.modelsDir || '').trim();
+    var query = requested ? '?folder=' + encodeURIComponent(requested) : '';
+    return api('/api/models' + query).then(function (res) {
       if (res.root_dir) cfg.rootDir = res.root_dir;
+      activeModelsDir = res.models_dir || requested || (cfg.rootDir.replace(/\/+$/, '') + '/models');
+      if (requested) cfg.modelsDir = activeModelsDir;
+      var folderInput = $('kumoModelsDir');
+      if (folderInput) folderInput.value = activeModelsDir;
+
       installedModels = (res.models || []).filter(function (model) {
         return VARIANT_ORDER.indexOf(model.variant) >= 0;
       }).sort(function (a, b) {
@@ -154,13 +165,37 @@
       }
       saveCfg();
       renderInstalledModels();
+      text($('kumoScanInfo'), installedModels.length
+        ? installedModels.length + ' Kumo model variant' + (installedModels.length === 1 ? '' : 's') + ' found in ' + activeModelsDir + '.'
+        : 'No installed Kumo weights found in ' + activeModelsDir + '.');
       return res;
-    }).catch(function () {
+    }).catch(function (err) {
       installedModels = [];
       cfg.selectedVariant = '';
       renderInstalledModels();
       chip('kumoInstallChip', 'Unavailable', 'err');
+      text($('kumoScanInfo'), 'Could not scan that folder: ' + err.message);
       return null;
+    });
+  }
+
+  function scanModels() {
+    var input = $('kumoModelsDir');
+    var button = $('kumoScanModelsBtn');
+    var folder = input ? input.value.trim() : '';
+    cfg.modelsDir = folder;
+    saveCfg();
+    text($('kumoScanInfo'), 'Scanning for Kumo weights…');
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Scanning…';
+    }
+    return listInstalled(folder).then(function (res) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Scan';
+      }
+      return res;
     });
   }
 
@@ -189,7 +224,10 @@
     chip('kumoInstallChip', 'Downloading', '');
     text($('kumoInstallInfo'), 'Preparing ' + cfg.installVariant + '…');
 
-    var modelsDir = cfg.rootDir.replace(/\/+$/, '') + '/models';
+    var folderInput = $('kumoModelsDir');
+    var modelsDir = (folderInput && folderInput.value.trim()) || activeModelsDir || cfg.rootDir.replace(/\/+$/, '') + '/models';
+    cfg.modelsDir = modelsDir;
+    saveCfg();
     return api('/api/download-model', {
       method: 'POST',
       body: { variant: cfg.installVariant, task: cfg.task, folder: modelsDir }
@@ -232,7 +270,7 @@
           body: {
             ticker: ticker,
             folder: cfg.rootDir,
-            models_dir: cfg.rootDir.replace(/\/+$/, '') + '/models',
+            models_dir: activeModelsDir || cfg.modelsDir || cfg.rootDir.replace(/\/+$/, '') + '/models',
             variant: cfg.selectedVariant,
             task: cfg.task
           }
@@ -307,6 +345,16 @@
   var modelSelect = $('kumoModelSelect');
   if (modelSelect) modelSelect.addEventListener('change', function () { setSelectedModel(this.value); });
 
+  var scanButton = $('kumoScanModelsBtn');
+  if (scanButton) scanButton.addEventListener('click', scanModels);
+  var modelsDirInput = $('kumoModelsDir');
+  if (modelsDirInput) modelsDirInput.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      scanModels();
+    }
+  });
+
   var installSelect = $('kumoVariant');
   if (installSelect) {
     installSelect.value = cfg.installVariant;
@@ -321,7 +369,11 @@
   if (installButton) installButton.addEventListener('click', installModel);
 
   Array.prototype.forEach.call(document.querySelectorAll('.settings-cat[data-cat="kumo"]'), function (button) {
-    button.addEventListener('click', listInstalled);
+    button.addEventListener('click', function () {
+      var folderInput = $('kumoModelsDir');
+      var folder = folderInput && folderInput.value.trim();
+      listInstalled(folder || undefined);
+    });
   });
 
   initSlashCommands();

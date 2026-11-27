@@ -9,14 +9,14 @@ The static frontend (GitHub Pages) talks to this over http://127.0.0.1:8000.
 Endpoints (all JSON, CORS open so a hosted frontend can call them):
 
     GET  /api/health             -> runtime + configured folders
-    GET  /api/models             -> which Kumo variants are installed locally
+    GET  /api/models[?folder=]  -> scan a local model cache for installed Kumo variants
     GET  /api/models/available   -> variant list + download size (hits Hugging Face)
     POST /api/download-model     -> {variant, task, folder} installs weights from HF
     GET  /api/jobs/<id>          -> progress of a running install
     POST /api/storage/init       -> {folder} creates the TradingData/ tree
     GET  /api/storage/tree       -> {folder} lists the tree
     GET  /api/prices/<ticker>    -> {ticker, folder} fetches daily closes (Yahoo)
-    POST /api/predict            -> {ticker, folder, variant} runs Kumo, saves result
+    POST /api/predict            -> {ticker, folder, models_dir, variant} runs Kumo, saves result
     GET  /api/scoreboard         -> {folder} prediction log
 """
 
@@ -201,9 +201,22 @@ def scan_folders():
     return candidates
 
 
+def resolve_models_home(path):
+    """Resolve a model-cache, hub, repository, or snapshot path to its HF_HOME."""
+    source = expand(path, DEFAULT_MODELS_DIR)
+    if source.name == "hub":
+        return source.parent
+    for candidate in (source, *source.parents):
+        if candidate.name.startswith("models--nvidia--Kumo-"):
+            hub = candidate.parent
+            return hub.parent if hub.name == "hub" else hub
+    return source
+
+
 def installed_models(models_dir):
-    """Find downloaded Kumo checkpoints inside the HF cache under models_dir."""
-    hub = Path(models_dir) / "hub" if models_dir else Path()
+    """Find downloaded Kumo checkpoints in a Hugging Face cache directory."""
+    home = resolve_models_home(models_dir)
+    hub = home / "hub"
     merged = {}
     for repo_dir in sorted(hub.glob("models--nvidia--Kumo-*")):
         repo_name = repo_dir.name.replace("models--nvidia--", "")
@@ -242,6 +255,7 @@ def installed_models(models_dir):
             "size_mb": round(sum(entry["files"].values()), 1),
             "files": sorted(entry["files"].keys()),
             "path": sorted(entry["paths"])[0],
+            "models_dir": str(home),
         })
     return out
 
@@ -280,7 +294,7 @@ def start_install(variant, task, folder):
     meta = VARIANTS.get(variant)
     if not meta:
         return {"error": "unknown variant %r" % variant}
-    models_dir = expand(folder, DEFAULT_MODELS_DIR)
+    models_dir = resolve_models_home(folder)
     job_id = "job-%d" % int(time.time() * 1000)
     job = {"id": job_id, "state": "running", "progress": 0.0, "message": "Starting download...",
            "variant": variant, "task": task, "folder": str(models_dir), "result": None}
@@ -369,7 +383,8 @@ def next_business_day(day_str):
 
 def run_predict(ticker, folder, variant, task, models_dir):
     folder = expand(folder, DEFAULT_ROOT)
-    models = expand(models_dir, DEFAULT_MODELS_DIR) if models_dir else models_dir(folder)
+    selected_models_dir = models_dir or str(folder / "models")
+    models = resolve_models_home(selected_models_dir)
     storage = folder
     prices = fetch_prices(ticker)
     rows = prices["rows"]
@@ -551,9 +566,11 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/health":
                 return self._send(200, self._health(cfg))
             if path == "/api/models":
-                return self._send(200, {"ok": True, "models_dir": str(models_dir(cfg["root_dir"])),
+                requested = self._query().get("folder") or str(models_dir(cfg["root_dir"]))
+                selected_models_dir = resolve_models_home(requested)
+                return self._send(200, {"ok": True, "models_dir": str(selected_models_dir),
                                         "root_dir": cfg["root_dir"],
-                                        "models": installed_models(str(models_dir(cfg["root_dir"])))})
+                                        "models": installed_models(str(selected_models_dir))})
             if path == "/api/models/available":
                 return self._send(200, hf_available())
             if path == "/api/storage/tree":

@@ -24,11 +24,16 @@ available for a manual update.
 
 Chat requests now follow the selected provider model (OpenAI-compatible,
 Anthropic, Gemini Native, or Ollama), rather than always using a hard-coded
-Gemini Live transport. Image attachments are included in the request for every
-selected provider model using that API's image format. Actual image processing
-still depends on whether the provider/model accepts image input. Reasoning can
-be enabled per provider model with a low, medium, or high level; returned thought
-text appears in an expandable block. Only the installed Kumo model selected in
+Gemini Live transport. The built-in StonkBot finance-research system prompt is
+always included and is visible read-only in Settings → Assistant. Users can add
+separate **Custom instructions** without replacing the built-in prompt; existing
+saved editable prompts are migrated to that field. Image attachments are
+included in the request for every selected provider model using that API's
+image format. Actual image processing still depends on whether the
+provider/model accepts image input. Reasoning can be enabled per provider model
+with a low, medium, or high level; returned thought text remains collapsible.
+Chat messages now use a timeline layout with distinct assistant content,
+Thinking, and response-activity rows. Only the installed Kumo model selected in
 Settings is exposed in the chat picker. Kumo predictions and `/predict` and
 `/yoink` remain handled by the background local API.
 
@@ -70,10 +75,13 @@ The backend needs no new packages - stdlib only, and it reuses the existing
 
 Choose an installed model to make it the only Kumo entry available in the chat
 model picker. The install selector downloads Small, Medium, Large, or Relational
-weights into the app's model directory; the local API and storage run in the
-background without separate backend controls in Settings. With Kumo selected,
-enter a ticker to run a prediction. `/predict TICKER` and `/yoink TICKER` remain
-available in chat as well.
+weights into the app's model directory. To use weights already installed in a
+different Hugging Face cache, enter that cache/model folder in **Model folder to
+scan** and select **Scan**; the chosen cache is persisted and passed to Kumo
+predictions. The local API and storage run in the background without separate
+backend controls in Settings. With Kumo selected, enter a ticker to run a
+prediction. `/predict TICKER` and `/yoink TICKER` remain available in chat as
+well.
 
 ## Chat commands
 
@@ -85,7 +93,7 @@ available in chat as well.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/health` | python / torch / sdm / device / configured folders |
-| GET | `/api/models` | which Kumo variants are installed locally |
+| GET | `/api/models` | scan the configured Kumo model folder; add `?folder=<path>` to scan another local Hugging Face cache |
 | GET | `/api/models/available` | variant list + download size from Hugging Face |
 | POST | `/api/download-model` | `{variant, task, folder}` - install weights (background job) |
 | GET | `/api/jobs/<id>` | install progress |
@@ -94,7 +102,7 @@ available in chat as well.
 | POST | `/api/storage/write` | save a JSON record under `prices/ news/ earnings/ ...` |
 | GET | `/api/prices/<ticker>` | daily closes (Yahoo, no key) |
 | POST | `/api/yoink` | fetch prices and write them to storage |
-| POST | `/api/predict` | run Kumo, save prediction to storage |
+| POST | `/api/predict` | `{ticker, folder, variant, models_dir}` - run Kumo from the selected model cache and save the prediction |
 | GET | `/api/check` | compare predictions with the real next-day close, write `scoreboard.json` |
 | GET | `/api/scoreboard` | stored prediction log |
 

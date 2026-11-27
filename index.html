@@ -99,6 +99,12 @@ body::after {
   .bg-glow { animation: none; opacity: 0.8; }
 }
 
+/* Chat uses a flat charcoal canvas, separate from the welcome-screen glow. */
+body.chatting-body { background-color: #1c1c1e; }
+body.chatting-body::before { background: #1c1c1e; }
+body.chatting-body::after { display: none; }
+body.chatting-body .bg-glow { display: none; }
+
 /* SIDEBAR */
 aside {
   position: fixed;
@@ -431,71 +437,150 @@ h1 {
 #chatView {
   display: none;
   width: 100%;
-  max-width: 760px;
+  max-width: 940px;
   flex: 1;
   overflow-y: auto;
-  padding: 24px 8px 20px;
+  margin: 0 auto;
+  padding: 34px clamp(18px, 3vw, 38px) 28px;
   scrollbar-width: thin;
   scrollbar-color: #3c4043 transparent;
 }
 main.chatting #chatView { display: block; }
 .msg {
-  margin-bottom: 26px;
-  display: flex;
-  flex-direction: column;
+  min-width: 0;
+  margin: 0 0 26px;
 }
-.msg.user { align-items: flex-end; }
-.msg.user .bubble {
-  background: #282a2c;
-  color: #e3e3e3;
-  padding: 12px 18px;
-  border-radius: 20px 20px 4px 20px;
-  max-width: 80%;
-  font-size: 15px;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
+.msg.user {
+  display: flex;
+  justify-content: flex-end;
 }
 .msg.assistant {
-  align-items: flex-start;
+  position: relative;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 14px;
+  padding: 0 0 12px;
 }
-.assistant-row {
+.msg.assistant::before {
+  content: "";
+  position: absolute;
+  left: 10px;
+  top: 20px;
+  bottom: 12px;
+  width: 1px;
+  background: #3c4043;
+}
+.timeline-gutter {
+  position: relative;
+  z-index: 1;
+  grid-column: 1;
+  grid-row: 1;
+}
+.timeline-marker {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 8px;
+  height: 8px;
+  margin: 8px auto 0;
+  border: 2px solid #1c1c1e;
+  border-radius: 50%;
+  background: #85898c;
+  box-shadow: 0 0 0 1px #55595b;
+}
+.msg.assistant .timeline-marker {
+  background: #71c58c;
+  box-shadow: 0 0 0 1px #417e54, 0 0 10px rgba(74, 222, 128, 0.17);
+}
+.timeline-main {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+}
+.timeline-heading {
   display: flex;
-  align-items: flex-start;
-  gap: 14px;
-  width: 100%;
+  align-items: center;
+  gap: 8px;
+  min-height: 22px;
+  margin: 0 0 9px;
+}
+.timeline-avatar {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
 }
 .assistant-icon {
-  width: 24px;
-  height: 24px;
-  flex: none;
-  margin-top: 2px;
+  display: block;
+  width: 17px;
+  height: 17px;
 }
-.msg.assistant .bubble {
-  color: var(--ink);
-  font-size: 15px;
-  line-height: 1.7;
-  flex: 1;
+.timeline-speaker {
+  color: #e5e7e8;
+  font-size: 13px;
+  line-height: 1.3;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
+.timeline-role {
+  color: #85898c;
+  background: #222425;
+  border: 1px solid #343738;
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-size: 10px;
+  line-height: 1.2;
+}
+.msg .bubble {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.msg.user .user-bubble {
+  display: inline-block;
+  width: fit-content;
+  max-width: min(80%, 780px);
+  background: #282a2c;
+  border: 1px solid #383a3c;
+  color: #e3e3e3;
+  padding: 12px 17px;
+  border-radius: 18px 18px 4px 18px;
+  font-size: 14.5px;
+  line-height: 1.6;
+}
+.assistant-parts {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 11px;
+  min-width: 0;
+}
+.msg.assistant .assistant-answer {
+  color: var(--ink);
+  border-left: 1px solid #373a3b;
+  padding: 0 3px 0 14px;
+  font-size: 15px;
+  line-height: 1.72;
+}
 .thinking-block {
-  margin: 0 0 13px;
+  width: fit-content;
+  max-width: min(100%, 820px);
   overflow: hidden;
-  border: 1px solid rgba(111, 133, 255, 0.24);
-  border-radius: 12px;
-  background: linear-gradient(145deg, rgba(75, 85, 145, 0.13), rgba(27, 29, 38, 0.78));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
-  font-size: 13px;
+  border: 1px solid rgba(111, 133, 255, 0.20);
+  border-radius: 10px;
+  background: #222326;
+  font-size: 12.5px;
   line-height: 1.55;
 }
 .thinking-block summary {
   display: flex;
   align-items: center;
   gap: 9px;
-  padding: 9px 12px;
-  color: #dce0ff;
-  font-size: 12.5px;
-  font-weight: 600;
+  min-height: 36px;
+  padding: 8px 11px;
+  color: #b7bdd8;
+  font-size: 12px;
+  font-weight: 550;
   cursor: pointer;
   list-style: none;
   user-select: none;
@@ -504,15 +589,15 @@ main.chatting #chatView { display: block; }
 .thinking-block summary::before {
   content: "✦";
   color: #9ba7ff;
-  font-size: 13px;
+  font-size: 12px;
 }
 .thinking-block summary::after {
   content: "";
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   margin-left: auto;
-  border-right: 1.5px solid #aeb5e8;
-  border-bottom: 1.5px solid #aeb5e8;
+  border-right: 1.5px solid #858ba8;
+  border-bottom: 1.5px solid #858ba8;
   transform: rotate(45deg) translateY(-2px);
   transition: transform 160ms ease;
 }
@@ -521,9 +606,9 @@ main.chatting #chatView { display: block; }
 .thinking-content {
   max-height: 320px;
   overflow: auto;
-  padding: 10px 13px 12px;
-  border-top: 1px solid rgba(111, 133, 255, 0.15);
-  background: rgba(10, 11, 16, 0.28);
+  padding: 10px 12px 12px;
+  border-top: 1px solid rgba(111, 133, 255, 0.14);
+  background: rgba(10, 11, 16, 0.22);
   color: #c9cde5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -544,8 +629,7 @@ main.chatting #chatView { display: block; }
   color: #e3e3e3;
 }
 .msg-actions {
-  margin-top: 8px;
-  margin-left: 38px;
+  margin: 10px 0 0 14px;
   display: flex;
   gap: 6px;
 }
@@ -554,7 +638,7 @@ main.chatting #chatView { display: block; }
   border: none;
   color: var(--ink-muted);
   font-size: 12px;
-  padding: 5px 10px;
+  padding: 5px 9px;
   border-radius: 8px;
   display: flex;
   align-items: center;
@@ -576,19 +660,18 @@ main.chatting #chatView { display: block; }
   animation: blink 1s steps(1) infinite;
 }
 @keyframes blink { 50% { opacity: 0; } }
-
-.response-loading {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 18px;
+.response-loading .timeline-heading { margin-bottom: 5px; }
+.timeline-activity {
+  color: #85898c;
+  font-size: 12px;
+  line-height: 1.5;
 }
-.dots { display: flex; gap: 5px; padding: 6px 2px; }
+.dots { display: flex; gap: 5px; padding: 5px 1px 0; }
 .dots span {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
-  background: var(--blue);
+  background: #8ca0ff;
   animation: bounce 1.05s infinite;
 }
 .dots span:nth-child(2) { animation-delay: 0.16s; }
@@ -1238,6 +1321,14 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 .settings-panel .field input:focus,
 .settings-panel .field textarea:focus { border-color: var(--blue); }
 .settings-panel .field .hint { color: #9a9c9e; }
+.settings-panel .system-prompt-view {
+  min-height: 360px;
+  resize: vertical;
+  color: #d0d2d3;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.55;
+}
 .settings-panel .toggle-vis { background: #353637; border-color: transparent; }
 .settings-panel .toggle-vis:hover { background: #434445; }
 .settings-panel .modal-actions { justify-content: flex-start; }
@@ -1393,14 +1484,27 @@ tr.in-chat .prov-model-id { color: #86efac; }
 .kumo-section { display: flex; flex-direction: column; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #38393a; }
 .kumo-section:last-child { border-bottom: none; padding-bottom: 0; }
 .kumo-section .prov-select { width: 100%; }
-.kumo-install-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
-.kumo-install-row .prov-field { min-width: 0; }
-.kumo-install-row .prov-fetch { min-height: 36px; padding-inline: 18px; }
+.kumo-install-row,
+.kumo-folder-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.kumo-install-row .prov-field,
+.kumo-folder-row .prov-field { min-width: 0; }
+.kumo-install-row .prov-fetch,
+.kumo-folder-row .prov-fetch { min-height: 36px; padding-inline: 18px; }
+.kumo-folder-hint { margin: 7px 0 0; color: #929597; font-size: 11.5px; line-height: 1.5; }
+.kumo-folder-hint code { color: #c1c5c7; font-size: 11px; overflow-wrap: anywhere; }
 .kumo-status { min-height: 18px; color: #d3d4d5; font-size: 12px; line-height: 1.5; }
 .kumo-status:empty { display: none; }
 @media (max-width: 600px) {
-  .kumo-install-row { grid-template-columns: 1fr; }
-  .kumo-install-row .prov-fetch { justify-self: start; }
+  .kumo-install-row,
+  .kumo-folder-row { grid-template-columns: 1fr; }
+  .kumo-install-row .prov-fetch,
+  .kumo-folder-row .prov-fetch { justify-self: start; }
+  #chatView { padding: 24px 14px 22px; }
+  .msg.assistant { grid-template-columns: 18px minmax(0, 1fr); column-gap: 10px; }
+  .msg.assistant::before { left: 8px; }
+  .timeline-marker { width: 7px; height: 7px; }
+  .msg.user .user-bubble { max-width: 88%; padding: 12px 14px; }
+  .msg.assistant .assistant-answer { padding-left: 11px; font-size: 14.5px; }
 }
 
 @media (max-width: 760px) {
@@ -1682,6 +1786,15 @@ tr.in-chat .prov-model-id { color: #86efac; }
                 <h4>Installed model</h4>
                 <span class="prov-chip" id="kumoModelChip">No models</span>
               </div>
+              <div class="kumo-folder-row">
+                <div class="prov-field">
+                  <label for="kumoModelsDir">Model folder to scan</label>
+                  <input class="prov-input" id="kumoModelsDir" type="text" autocomplete="off" spellcheck="false" placeholder="~/StonkBot/models">
+                  <p class="kumo-folder-hint">Enter a local model cache path (for example, <code>~/.cache/huggingface</code>) and scan for installed Kumo weights.</p>
+                </div>
+                <button class="prov-fetch" id="kumoScanModelsBtn" type="button">Scan</button>
+              </div>
+              <p class="kumo-status" id="kumoScanInfo" aria-live="polite"></p>
               <div class="prov-field">
                 <label for="kumoModelSelect">Use this model in StonkBot</label>
                 <select class="prov-select" id="kumoModelSelect" aria-label="Selected installed Kumo model">
@@ -1694,9 +1807,15 @@ tr.in-chat .prov-model-id { color: #86efac; }
       </section>
 
       <section class="settings-panel" data-panel="assistant">
+        <div class="field prompt-field">
+          <label for="systemPromptView">System prompt</label>
+          <p class="hint">StonkBot’s built-in finance and safety instructions. This prompt is always included and cannot be edited.</p>
+          <textarea class="system-prompt-view" id="systemPromptView" rows="18" readonly aria-readonly="true" spellcheck="false"></textarea>
+        </div>
         <div class="field">
-          <label for="systemPromptInput">System prompt</label>
-          <textarea id="systemPromptInput" rows="9" placeholder="Optional instructions for the assistant..."></textarea>
+          <label for="customInstructionsInput">Custom instructions</label>
+          <p class="hint">Optional preferences for tone, format, or context. These are sent separately and do not replace the system prompt.</p>
+          <textarea id="customInstructionsInput" rows="6" placeholder="Add instructions for how StonkBot should respond..."></textarea>
         </div>
       </section>
 
@@ -1726,8 +1845,8 @@ tr.in-chat .prov-model-id { color: #86efac; }
 <div class="toast" id="toast"></div>
 <div id="dropOverlay">📎 Drop files to attach</div>
 
-<script src="bundle.js?v=36"></script>
+<script src="bundle.js?v=38"></script>
 <script src="settings-ui.js?v=14"></script>
-<script src="kumo-ui.js?v=6"></script>
+<script src="kumo-ui.js?v=8"></script>
 </body>
 </html>
