@@ -5,7 +5,7 @@ Called by server.py as a subprocess so the model loads in its own process
 (which also lets us point HF_HOME at the user's chosen models folder):
 
     python kumo_runner.py --request req.json --result res.json \
-        --variant small --task classification --models-dir ~/TradingData/models
+        --variant small --task classification --models-dir ~/StonkBot/models
 """
 
 import argparse

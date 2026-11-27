@@ -16,10 +16,10 @@
     },
     "overrides": {
       "background-base": "#f2f5f3",
-      "background-deeper": "#e7ece8",
+      "surface-raised-base": "#e7ece8",
       "syntax-keyword": "#15803d",
-      "diff-added": "#15803d",
-      "diff-deleted": "#b91c1c"
+      "syntax-diff-add": "#15803d",
+      "syntax-diff-delete": "#b91c1c"
     }
   },
   "dark": {
@@ -38,12 +38,11 @@
     },
     "overrides": {
       "background-base": "#0a0a0b",
-      "background-deeper": "#060607",
-      "background-raised": "#121316",
+      "surface-raised-base": "#121316",
       "syntax-keyword": "#4ade80",
       "syntax-string": "#86efac",
-      "diff-added": "#22c55e",
-      "diff-deleted": "#f87171"
+      "syntax-diff-add": "#22c55e",
+      "syntax-diff-delete": "#f87171"
     }
   }
 }

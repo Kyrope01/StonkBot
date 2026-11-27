@@ -25,9 +25,24 @@ type Prediction = {
   outcome: string | null
 }
 
-async function jget(path: string) {
+type ApiOk<T> = T & { ok?: boolean; error?: string }
+
+type PredictResult = {
+  ticker: string
+  predict_for: string
+  prediction: string
+  probabilities: Record<string, number>
+  last_close: number
+  context_days: number
+}
+
+async function jget<T>(path: string): Promise<T> {
   const res = await fetch(BACKEND + path)
-  return res.json()
+  const data = (await res.json()) as ApiOk<T>
+  if (!res.ok || data.ok === false) {
+    throw new Error(data.error || `backend returned ${res.status}`)
+  }
+  return data
 }
 
 function StonkBotPanel() {
@@ -37,10 +52,11 @@ function StonkBotPanel() {
 
   async function refresh() {
     try {
-      const models = await jget("/api/models")
+      const models = await jget<{ models: Array<{ variant: string }> }>("/api/models")
       const installed = models.models || []
-      if (installed.length) setVariant(installed[0].variant)
-      const board = await jget("/api/scoreboard")
+      const preferred = installed.find((m) => m.variant === "large") || installed[0]
+      if (preferred) setVariant(preferred.variant)
+      const board = await jget<{ predictions: Prediction[] }>("/api/scoreboard")
       const list = (board.predictions || []).slice().reverse()
       setRows(list)
       const wins = list.filter((p) => p.outcome === "CORRECT").length
@@ -51,7 +67,7 @@ function StonkBotPanel() {
           ? `Kumo ${installed.map((m) => m.variant).join(", ")} installed · record ${wins}-${losses}, ${pending} pending`
           : "No Kumo model installed yet — the chat can install one.",
       )
-    } catch (err) {
+    } catch (err: any) {
       setStatus("Backend offline — it starts automatically when you chat.")
     }
   }
@@ -68,14 +84,18 @@ function StonkBotPanel() {
           variant: variant(),
           task: "classification",
         }),
-      }).then((r) => r.json())
+      }).then(async (r) => {
+        const data = (await r.json()) as ApiOk<PredictResult>
+        if (!r.ok || data.ok === false) throw new Error(data.error || `backend returned ${r.status}`)
+        return data
+      })
       const probs = Object.entries(res.probabilities || {})
-        .map(([k, v]) => `${k.toUpperCase()} ${(v * 100).toFixed(1)}%`)
+        .map(([k, v]) => `${k.toUpperCase()} ${(Number(v) * 100).toFixed(1)}%`)
         .join(" / ")
       setStatus(
         `${res.ticker} for ${res.predict_for} → ${res.prediction} (${probs}), last close ${res.last_close}`,
       )
-    } catch (err) {
+    } catch (err: any) {
       setStatus("Prediction failed: " + (err && err.message ? err.message : err))
     }
     refresh()
@@ -83,9 +103,9 @@ function StonkBotPanel() {
 
   async function check() {
     try {
-      const res = await jget("/api/check?folder=" + encodeURIComponent("~/StonkBot"))
+      const res = await jget<{ record: string }>("/api/check?folder=" + encodeURIComponent("~/StonkBot"))
       setStatus(`Scoreboard updated: record ${res.record}`)
-    } catch (err) {
+    } catch (err: any) {
       setStatus("Check failed: " + (err && err.message ? err.message : err))
     }
     refresh()
@@ -172,7 +192,7 @@ export default Plugin.define({
           void session.server.client.session.prompt({
             sessionID: session.id,
             text: `Run a Kumo prediction for ${ticker} using the stonkbot_predict tool and report it in the StonkBot answer format.`,
-          })
+          }).catch(() => {})
         },
       }),
     )

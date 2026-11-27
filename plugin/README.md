@@ -62,5 +62,7 @@ Notes:
 
 - The plugin root has **no** `node_modules` on purpose: the OpenCode runtime provides `@opencode/plugin` to `index.ts`, and the GUI bundle keeps it external. The Vite build lives in the nested `gui/` workspace.
 - Rebuilding the GUI bundle reloads the desktop part in every window; `index.ts` edits reload the server part (the service watches it). If a change seems stuck, run `opencode service restart`.
-- Options (in `opencode.json`): `{ "package": "/home/user/.config/opencode/plugins/stonkbot", "options": { "python": "~/kumo-env/bin/python" } }` sets the interpreter for the backend. Defaults to `~/kumo-env/bin/python`, and reports a clear error if none is found.
+- Interpreter: the backend runs on `~/kumo-env/bin/python` by default (the venv that has torch + structured_data_models) and reports a clear error if none is found. To point it elsewhere, add an explicit plugins entry with options in the global `opencode.json(c)`:
+  `{ "package": "/home/user/.config/opencode/plugins/stonkbot", "options": { "python": "/absolute/path/to/python" } }`
+  (absolute path — `~` is expanded for you). The plugin is currently loaded by directory auto-discovery, so options are empty until such an entry exists; don't add one unless you need it, since a directory listed in both places can load twice.
 - The backend is started by the plugin and killed when it unloads. If the OpenCode server is killed hard, an orphaned backend on port 8000 can survive; the next load adopts it instead of double-starting.

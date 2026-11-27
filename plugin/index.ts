@@ -7,24 +7,26 @@
    - Registers /predict, /yoink, /check, /scoreboard, /models commands.
 */
 import { spawn } from "node:child_process"
-import { existsSync, openSync } from "node:fs"
-import { homedir } from "node:os"
+import { existsSync, mkdirSync, openSync } from "node:fs"
+import { homedir, tmpdir } from "node:os"
 import path from "node:path"
 import { Plugin } from "@opencode/plugin"
 
 const BACKEND_PORT = 8000
 const BACKEND = `http://127.0.0.1:${BACKEND_PORT}`
 const ROOT_FOLDER = path.join(homedir(), "StonkBot")
-const LOG_FILE = "/tmp/opencode/stonkbot-backend.log"
+const LOG_DIR = path.join(tmpdir(), "stonkbot")
+const LOG_FILE = path.join(LOG_DIR, "backend.log")
 const HEALTH_TIMEOUT_MS = 2500
 
 let child: ReturnType<typeof spawn> | null = null
 let ensurePromise: Promise<{ ok: boolean; error?: string }> | null = null
+let lastSpawnAt = 0
 
 /** Interpreter that has torch + structured_data_models (the venv made for Kumo). */
 function pythonFor(options: any) {
-  const fromOptions = options && options.python ? String(options.python) : ""
-  const candidates = [fromOptions, path.join(homedir(), "kumo-env", "bin", "python")]
+  const expand = (p: string) => (p.startsWith("~") ? path.join(homedir(), p.slice(1)) : p)
+  const candidates = [options && options.python ? expand(String(options.python)) : "", path.join(homedir(), "kumo-env", "bin", "python")]
   for (const c of candidates) {
     if (c && existsSync(c)) return c
   }
@@ -44,8 +46,10 @@ async function healthy() {
   }
 }
 
-async function waitHealthy(tries = 60) {
+/** Bounded wait so a tool call never hangs for minutes; tools retry on next use. */
+async function waitHealthy(tries = 20, signal?: AbortSignal) {
   for (let i = 0; i < tries; i++) {
+    if (signal?.aborted) return false
     if (await healthy()) return true
     await new Promise((r) => setTimeout(r, 1000))
   }
@@ -54,38 +58,70 @@ async function waitHealthy(tries = 60) {
 
 async function ensureBackend(options: any): Promise<{ ok: boolean; error?: string }> {
   if (ensurePromise) return ensurePromise
-  ensurePromise = (async () => {
-    if (await healthy()) return { ok: true }
-    const dir = path.join(import.meta.dirname, "backend")
-    const server = path.join(dir, "server.py")
-    if (!existsSync(server)) return { ok: false, error: `missing ${server}` }
-    const python = pythonFor(options)
-    if (!python) {
-      return {
-        ok: false,
-        error: `no python interpreter with Kumo found — install one at ~/kumo-env or set the plugin option "python"`,
+  const run = (async () => {
+    try {
+      if (await healthy()) return { ok: true }
+      const dir = path.join(import.meta.dirname, "backend")
+      const server = path.join(dir, "server.py")
+      if (!existsSync(server)) return { ok: false, error: `missing ${server}` }
+      const python = pythonFor(options)
+      if (!python) {
+        return {
+          ok: false,
+          error: `no python interpreter with Kumo found — install one at ~/kumo-env or set the plugin option "python"`,
+        }
       }
-    }
-    const logFd = openSync(LOG_FILE, "a")
-    child = spawn(python, [server, "--port", String(BACKEND_PORT)], {
-      cwd: dir,
-      env: { ...process.env, HF_HOME: path.join(ROOT_FOLDER, "models") },
-      stdio: ["ignore", logFd, logFd],
-      detached: false,
-    })
-    child.on("exit", () => {
-      child = null
+      mkdirSync(LOG_DIR, { recursive: true })
+      // Don't double-spawn: a booting backend (torch import takes seconds)
+      // may not be healthy yet when another load calls in.
+      if (child && Date.now() - lastSpawnAt < 120_000) {
+        const ok = await waitHealthy(15)
+        if (ok) return { ok: true }
+        return { ok: false, error: `backend is still starting (log: ${LOG_FILE})` }
+      }
+      lastSpawnAt = Date.now()
+      const logFd = openSync(LOG_FILE, "a")
+      child = spawn(python, [server, "--port", String(BACKEND_PORT)], {
+        cwd: dir,
+        env: { ...process.env, HF_HOME: path.join(ROOT_FOLDER, "models") },
+        stdio: ["ignore", logFd, logFd],
+        detached: false,
+      })
+      child.on("error", (err) => {
+        child = null
+        ensurePromise = null
+        console.error(`stonkbot: backend spawn failed: ${err?.message || err}`)
+      })
+      child.on("exit", (code) => {
+        child = null
+        ensurePromise = null
+        if (code && code !== 0) {
+          console.error(`stonkbot: backend exited with code ${code} (see ${LOG_FILE})`)
+        }
+      })
+      const ok = await waitHealthy(20)
+      if (ok) return { ok: true }
+      // The backend may just be slow (torch import). Keep the child running;
+      // the next tool call retries the health check.
+      return { ok: false, error: `backend is still starting (log: ${LOG_FILE})` }
+    } catch (err: any) {
       ensurePromise = null
-    })
-    const ok = await waitHealthy(90)
-    return ok ? { ok: true } : { ok: false, error: "backend did not become healthy (see /tmp/opencode/stonkbot-backend.log)" }
+      return { ok: false, error: err?.message || String(err) }
+    }
   })()
-  return ensurePromise
+  ensurePromise = run
+  const result = await run
+  // Never cache a failure: the next call re-probes (slow cold start, crash, …)
+  if (!result.ok) ensurePromise = null
+  return result
 }
 
 /** Tools call this so a cold first use still works; cheap when healthy. */
 async function ready(errLabel: string, options: any, signal?: AbortSignal): Promise<string | null> {
+  // Fast path: a healthy backend needs no spawn state at all.
+  if (await healthy()) return null
   const state = await ensureBackend(options)
+  if (state.ok) return null
   if (!state.ok) {
     return `${errLabel}: local backend unavailable (${state.error}). Start it with: ~/kumo-env/bin/python ~/.config/opencode/plugins/stonkbot/backend/server.py --port 8000`
   }
@@ -141,7 +177,8 @@ async function predict(ticker: string, signal?: AbortSignal): Promise<string> {
       variant,
       task: "classification",
     }),
-  }, { signal })
+    signal,
+  })
   return (
     `Kumo ${res.variant} prediction for ${res.ticker} (for ${res.predict_for}): ` +
     `${res.prediction} — ${fmtProbabilities(res.probabilities)} ` +
@@ -156,7 +193,8 @@ async function yoink(ticker: string, signal?: AbortSignal): Promise<string> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ticker: ticker.toUpperCase(), folder: ROOT_FOLDER }),
-  }, { signal })
+    signal,
+  })
   return (
     `Data for ${res.ticker}: fetched ${res.rows} daily rows ` +
     `(${res.first} → ${res.last} ${res.currency || ""}), saved to ${res.path}`
@@ -211,7 +249,8 @@ async function installModel(variant: string, task: string, signal?: AbortSignal)
       task,
       folder: path.join(ROOT_FOLDER, "models"),
     }),
-  }, { signal })
+    signal,
+  })
   const jobId = res.job.id
   for (let i = 0; i < 600; i++) {
     if (signal?.aborted) throw new Error("cancelled")
@@ -239,7 +278,7 @@ export default Plugin.define({
       editor.add({
         name: "predict",
         description:
-          "Run the local Kumo model to predict whether a ticker goes up on the next trading day. The only allowed source of prediction numbers.",
+          "Run the local Kumo model to predict whether a ticker goes up on the next trading day. The only allowed source of prediction numbers. If the result starts with 'Prediction failed', tell the user what went wrong — do not call it again in a loop.",
         input: {
           type: "object",
           properties: {

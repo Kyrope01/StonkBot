@@ -5,7 +5,7 @@ Run it with the existing venv (no extra packages needed, stdlib only):
 
     ~/kumo-env/bin/python backend/server.py --port 8000
 
-The static frontend (GitHub Pages) talks to this over http://127.0.0.1:8000.
+The OpenCode StonkBot plugin talks to this over http://127.0.0.1:8000.
 Endpoints (all JSON, CORS open so a hosted frontend can call them):
 
     GET  /api/health             -> runtime + configured folders
@@ -13,7 +13,7 @@ Endpoints (all JSON, CORS open so a hosted frontend can call them):
     GET  /api/models/available   -> variant list + download size (hits Hugging Face)
     POST /api/download-model     -> {variant, task, folder} installs weights from HF
     GET  /api/jobs/<id>          -> progress of a running install
-    POST /api/storage/init       -> {folder} creates the TradingData/ tree
+    POST /api/storage/init       -> {folder} creates the StonkBot/ tree (models/, data/, predictions/, logs/)
     GET  /api/storage/tree       -> {folder} lists the tree
     GET  /api/prices/<ticker>    -> {ticker, folder} fetches daily closes (Yahoo)
     POST /api/predict            -> {ticker, folder, models_dir, variant} runs Kumo, saves result
@@ -714,7 +714,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, {"ok": False, "error": str(e)})
             if path == "/api/yoink":
                 ticker = body.get("ticker") or "RELIANCE.NS"
-                folder = body.get("folder") or cfg["storage_dir"]
+                folder = body.get("folder") or cfg.get("storage_dir") or cfg["root_dir"]
                 root = expand(folder, DEFAULT_STORAGE_DIR)
                 prices = fetch_prices(ticker, body.get("range") or "1y")
                 path = write_price_file(root, prices["ticker"], {
@@ -767,7 +767,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--storage", default=None, help="TradingData root")
+    ap.add_argument("--storage", default=None, help="StonkBot root")
     ap.add_argument("--models", default=None, help="folder for Kumo weights")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
