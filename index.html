@@ -478,6 +478,57 @@ main.chatting #chatView { display: block; }
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.thinking-block {
+  margin: 0 0 13px;
+  overflow: hidden;
+  border: 1px solid rgba(111, 133, 255, 0.24);
+  border-radius: 12px;
+  background: linear-gradient(145deg, rgba(75, 85, 145, 0.13), rgba(27, 29, 38, 0.78));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  font-size: 13px;
+  line-height: 1.55;
+}
+.thinking-block summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 12px;
+  color: #dce0ff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+  user-select: none;
+}
+.thinking-block summary::-webkit-details-marker { display: none; }
+.thinking-block summary::before {
+  content: "✦";
+  color: #9ba7ff;
+  font-size: 13px;
+}
+.thinking-block summary::after {
+  content: "";
+  width: 7px;
+  height: 7px;
+  margin-left: auto;
+  border-right: 1.5px solid #aeb5e8;
+  border-bottom: 1.5px solid #aeb5e8;
+  transform: rotate(45deg) translateY(-2px);
+  transition: transform 160ms ease;
+}
+.thinking-block[open] summary::after { transform: rotate(225deg) translate(-1px, -1px); }
+.thinking-block summary:focus-visible { outline: 2px solid #9ba7ff; outline-offset: -3px; }
+.thinking-content {
+  max-height: 320px;
+  overflow: auto;
+  padding: 10px 13px 12px;
+  border-top: 1px solid rgba(111, 133, 255, 0.15);
+  background: rgba(10, 11, 16, 0.28);
+  color: #c9cde5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12.5px;
+}
 .file-tags {
   display: flex;
   flex-wrap: wrap;
@@ -1155,7 +1206,6 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 }
 .settings-heading { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .settings-page-title { font-size: 15px; font-weight: 700; color: #f2f2f2; }
-.settings-page-sub { font-size: 12px; color: #9a9c9e; }
 .settings-topbar-actions { display: flex; align-items: center; gap: 8px; }
 .settings-topbar .x-close {
   position: absolute;
@@ -1203,11 +1253,10 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 }
 .about-card strong { color: #f2f2f2; }
 .about-card p + p { margin-top: 10px; }
-.about-card .about-dim { color: #9a9c9e; font-size: 12.5px; }
 
 /* AI PROVIDERS */
 .prov-list { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
-.prov-empty { padding: 20px 18px; border: 1px dashed #454647; border-radius: 12px; color: #9a9c9e; font-size: 13px; line-height: 1.55; text-align: center; }
+.prov-empty { padding: 20px 18px; border: 1px dashed #454647; border-radius: 12px; color: #c9cacc; font-size: 13px; line-height: 1.55; text-align: center; }
 .prov-card { background: #2b2c2d; border-radius: 12px; overflow: hidden; border: 1px solid transparent; }
 .prov-card.open { border-color: #3a3b3c; }
 .prov-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; user-select: none; }
@@ -1216,7 +1265,7 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 .prov-icon svg { width: 17px; height: 17px; }
 .prov-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .prov-name { font-size: 13.5px; font-weight: 600; color: #f2f2f2; }
-.prov-sub { font-size: 12px; color: #9a9c9e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prov-sub { font-size: 12px; color: #b8babd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prov-actions { display: flex; align-items: center; gap: 8px; }
 .prov-chip { font-size: 11px; padding: 3px 9px; border-radius: 999px; background: #1f2021; border: 1px solid #3a3b3c; color: #c9cacc; white-space: nowrap; }
 .prov-chip.ok { color: #86efac; border-color: #2f6b45; background: #16301f; }
@@ -1245,7 +1294,6 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 .prov-eye:hover { background: #434445; }
 .prov-eye svg { width: 15px; height: 15px; }
 .prov-meta-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.prov-hint { font-size: 12px; color: #9a9c9e; line-height: 1.5; }
 .prov-remove { background: none; border: none; color: #f28b82; font-size: 12px; padding: 0; white-space: nowrap; }
 .prov-remove:hover { text-decoration: underline; }
 .prov-models { background: #232425; border: 1px solid #353637; border-radius: 10px; padding: 12px 12px 8px; }
@@ -1255,12 +1303,17 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 .prov-fetch:hover { background: #38393a; }
 .prov-fetch:disabled { opacity: 0.6; cursor: wait; }
 .prov-table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12.5px; }
-.prov-table th { text-align: left; font-weight: 500; color: #9a9c9e; padding: 6px 6px; }
+.prov-table th { text-align: left; font-weight: 500; color: #b8babd; padding: 6px 6px; }
 .prov-table td { padding: 5px 6px; border-top: 1px solid #2f3031; vertical-align: middle; }
 .prov-table input[type="checkbox"] { accent-color: #4ade80; width: 14px; height: 14px; }
 .prov-table .prov-input { padding: 6px 9px; font-size: 12.5px; }
 .prov-table .prov-select { padding: 5px 8px; font-size: 12px; }
-.prov-table .prov-select:disabled { opacity: 0.5; }
+.prov-table .prov-select:disabled { opacity: 0.68; }
+.prov-models-list .prov-table { min-width: 600px; }
+.prov-table th:nth-child(3), .prov-table td:nth-child(3),
+.prov-table th:nth-child(4), .prov-table td:nth-child(4),
+.prov-table th:nth-child(5), .prov-table td:nth-child(5) { text-align: center; }
+.prov-table th:nth-child(2), .prov-table td:nth-child(2) { text-align: left; }
 .prov-add { background: transparent; border: none; color: #86efac; font-size: 12.5px; padding: 4px 6px; white-space: nowrap; }
 .prov-add:hover { text-decoration: underline; }
 .prov-error { margin-top: 10px; border: 1px solid #7a3a35; background: #2a1918; border-radius: 9px; padding: 11px 12px; font-size: 12px; color: #f0b4ae; }
@@ -1282,7 +1335,6 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 .prov-dialog { width: min(560px, 100%); max-height: min(86vh, 780px); display: flex; flex-direction: column; background: #232425; border: 1px solid #3a3b3c; border-radius: 14px; box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65); }
 .prov-dialog-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 16px 18px 10px; }
 .prov-dialog-head h3 { font-size: 14.5px; font-weight: 700; color: #f2f2f2; }
-.prov-dialog-head p { font-size: 12px; color: #9a9c9e; margin-top: 3px; }
 .prov-dialog-head .x-close { flex: 0 0 auto; }
 .prov-dialog-body { padding: 6px 18px 14px; overflow-y: auto; }
 .prov-dialog-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px 16px; border-top: 1px solid #303132; }
@@ -1292,7 +1344,6 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 .prov-step.done { background: #e3e3e3; }
 .prov-dialog-actions { display: flex; gap: 8px; }
 .prov-dialog-actions .btn { flex: 0 0 auto; padding: 8px 16px; font-size: 12.5px; }
-.prov-popular { font-size: 12px; color: #9a9c9e; margin-bottom: 9px; }
 .prov-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .prov-tile { display: flex; align-items: center; gap: 10px; background: #1f2021; border: 1px solid #353637; border-radius: 10px; padding: 11px 12px; color: #e3e3e3; font-size: 13px; text-align: left; }
 .prov-tile:hover { background: #2b2c2d; border-color: #454647; }
@@ -1325,8 +1376,9 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 .sel-model .chk { color: #86efac; font-size: 13px; flex: 0 0 auto; }
 .sel-model .sel-name { flex: 1; min-width: 0; }
 .sel-model .sel-local { font-size: 11px; color: #86efac; background: #1f2021; border: 1px solid #2f6b3f; padding: 2px 8px; border-radius: 999px; flex: 0 0 auto; }
+.sel-model .sel-reason { font-size: 10.5px; color: #cbd0ff; background: #24263a; border: 1px solid #41466b; padding: 2px 8px; border-radius: 999px; flex: 0 0 auto; }
 .sel-model .sel-provider { font-size: 11px; color: #8b8d90; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
-.picker-empty { padding: 10px 14px; font-size: 12.5px; color: #9a9c9e; }
+.picker-empty { padding: 10px 14px; font-size: 12.5px; color: #c9cacc; }
 
 /* provider model checklist */
 .prov-models-list { max-height: 280px; overflow-y: auto; border: 1px solid #26272a; border-radius: 10px; }
@@ -1338,17 +1390,18 @@ tr.in-chat .prov-model-id { color: #86efac; }
 
 /* KUMO MODELS */
 .kumo-card { padding: 16px 18px; }
-.kumo-section { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid #38393a; }
+.kumo-section { display: flex; flex-direction: column; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid #38393a; }
 .kumo-section:last-child { border-bottom: none; padding-bottom: 0; }
-.kumo-section .prov-hint code { background: #1f2021; padding: 1px 6px; border-radius: 5px; font-size: 11.5px; color: #c9cacc; }
-.kumo-tree { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9a9c9e; }
-.kumo-tree:empty { display: none; }
-.kumo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; background: #232425; border: 1px solid #353637; border-radius: 8px; }
-.kumo-row b { color: #d3d4d5; font-weight: 600; }
-.kumo-ok { color: #86efac; }
-.kumo-bad { color: #f28b82; }
-.kumo-muted { color: #9a9c9e; }
-.kumo-prob { font-variant-numeric: tabular-nums; }
+.kumo-section .prov-select { width: 100%; }
+.kumo-install-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.kumo-install-row .prov-field { min-width: 0; }
+.kumo-install-row .prov-fetch { min-height: 36px; padding-inline: 18px; }
+.kumo-status { min-height: 18px; color: #d3d4d5; font-size: 12px; line-height: 1.5; }
+.kumo-status:empty { display: none; }
+@media (max-width: 600px) {
+  .kumo-install-row { grid-template-columns: 1fr; }
+  .kumo-install-row .prov-fetch { justify-self: start; }
+}
 
 @media (max-width: 760px) {
   .settings-screen { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
@@ -1592,7 +1645,6 @@ tr.in-chat .prov-model-id { color: #86efac; }
       <header class="settings-topbar">
         <div class="settings-heading">
           <h2 class="settings-page-title">AI Providers</h2>
-          <p class="settings-page-sub">Choose where your models come from.</p>
         </div>
         <div class="settings-topbar-actions" id="settingsTopActions"></div>
         <button class="x-close" id="closeSettings" type="button" aria-label="Close">×</button>
@@ -1610,52 +1662,32 @@ tr.in-chat .prov-model-id { color: #86efac; }
                 <h4>Install Kumo model</h4>
                 <span class="prov-chip" id="kumoInstallChip">Not installed</span>
               </div>
-              <p class="prov-hint">Kumo runs predictions locally on this PC (CPU only, no GPU). Default variant: Tabular Large.</p>
-              <div class="prov-grid2">
+              <div class="kumo-install-row">
                 <div class="prov-field">
-                  <label for="kumoVariant">Variant</label>
+                  <label for="kumoVariant">Model to install</label>
                   <select class="prov-select" id="kumoVariant">
-                    <option value="large">Kumo Tabular Large (~214M, 855 MB) — default</option>
-                    <option value="medium">Kumo Tabular Medium (~61M, 246 MB)</option>
-                    <option value="small">Kumo Tabular Small (~27M, 110 MB)</option>
-                    <option value="relational">Kumo Relational (~31M, 120 MB)</option>
+                    <option value="large">Kumo Tabular Large · 214M · 855 MB</option>
+                    <option value="medium">Kumo Tabular Medium · 61M · 246 MB</option>
+                    <option value="small">Kumo Tabular Small · 27M · 110 MB</option>
+                    <option value="relational">Kumo Relational · 31M · 120 MB</option>
                   </select>
                 </div>
-                <div class="prov-field">
-                  <label>Install folder</label>
-                  <div class="prov-keyrow">
-                    <input class="prov-input" id="kumoModelsDir" placeholder="~/StonkBot/models" />
-                    <button class="prov-fetch" id="kumoInstallBtn" type="button">Install</button>
-                  </div>
-                </div>
+                <button class="prov-fetch" id="kumoInstallBtn" type="button">Install</button>
               </div>
-              <p class="prov-hint" id="kumoInstallInfo">Weights download from Hugging Face (public, no account).</p>
-              <div id="kumoInstalledList"></div>
+              <p class="kumo-status" id="kumoInstallInfo" aria-live="polite"></p>
             </div>
 
             <div class="kumo-section">
-              <div class="prov-models-head"><h4>Use an existing folder on this PC</h4></div>
-              <p class="prov-hint">StonkBot keeps everything under one folder:
-                <code>models/</code>, <code>data/</code> (prices/news/earnings),
-                <code>predictions/</code>, <code>logs/</code>.</p>
-              <div id="kumoFolderList"></div>
-              <p class="prov-hint" id="kumoStorageInfo" style="margin-top:8px;"></p>
-            </div>
-
-            <div class="kumo-section">
-              <div class="prov-models-head"><h4>Backend + chat commands</h4></div>
-              <div class="prov-keyrow">
-                <input class="prov-input" id="kumoBackendUrl" placeholder="http://127.0.0.1:8000" />
-                <button class="prov-fetch" id="kumoTestBackend" type="button">Test backend</button>
+              <div class="prov-models-head">
+                <h4>Installed model</h4>
+                <span class="prov-chip" id="kumoModelChip">No models</span>
               </div>
-              <p class="prov-hint" id="kumoBackendInfo">Start the backend with <code>~/kumo-env/bin/python backend/server.py --port 8000</code>.</p>
-              <div class="prov-keyrow">
-                <input class="prov-input" id="kumoTicker" placeholder="RELIANCE.NS" />
-                <button class="prov-fetch" id="kumoPredictBtn" type="button">Predict</button>
-                <button class="prov-fetch" id="kumoCheckBtn" type="button">Check scoreboard</button>
+              <div class="prov-field">
+                <label for="kumoModelSelect">Use this model in StonkBot</label>
+                <select class="prov-select" id="kumoModelSelect" aria-label="Selected installed Kumo model">
+                  <option value="">Loading installed models…</option>
+                </select>
               </div>
-              <p class="prov-hint" id="kumoPredictInfo">Chat commands: <code>/predict RELIANCE.NS</code>, <code>/yoink RELIANCE.NS</code></p>
-              <div class="kumo-tree" id="kumoScoreboard"></div>
             </div>
           </div>
         </div>
@@ -1665,15 +1697,13 @@ tr.in-chat .prov-model-id { color: #86efac; }
         <div class="field">
           <label for="systemPromptInput">System prompt</label>
           <textarea id="systemPromptInput" rows="9" placeholder="Optional instructions for the assistant..."></textarea>
-          <div class="hint">Added to future messages sent to your selected model.</div>
         </div>
       </section>
 
       <section class="settings-panel" data-panel="about">
         <div class="about-card">
-          <p><strong>StonkBot</strong> is a paper-trading stock assistant with a local Kumo prediction engine. Add an AI provider in Settings to populate your model catalog; no provider is configured by default.</p>
-          <p>Provider keys, model selections, chats and attachments are stored in this browser. Provider model lists fetch automatically when you add a provider or update its URL or key.</p>
-          <p class="about-dim">Background: one static green glow, GPU-composited, tuned for low-power machines.</p>
+          <p><strong>StonkBot</strong> is a paper-trading assistant with provider-powered chat and local Kumo stock predictions. Add a provider in Settings to get started.</p>
+          <p>Provider keys, model selections, chats, and attachments are stored in this browser.</p>
         </div>
       </section>
     </div>
@@ -1696,8 +1726,8 @@ tr.in-chat .prov-model-id { color: #86efac; }
 <div class="toast" id="toast"></div>
 <div id="dropOverlay">📎 Drop files to attach</div>
 
-<script src="bundle.js?v=35"></script>
-<script src="settings-ui.js?v=13"></script>
-<script src="kumo-ui.js?v=5"></script>
+<script src="bundle.js?v=36"></script>
+<script src="settings-ui.js?v=14"></script>
+<script src="kumo-ui.js?v=6"></script>
 </body>
 </html>

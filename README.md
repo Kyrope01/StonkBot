@@ -26,9 +26,11 @@ Chat requests now follow the selected provider model (OpenAI-compatible,
 Anthropic, Gemini Native, or Ollama), rather than always using a hard-coded
 Gemini Live transport. Image attachments are included in the request for every
 selected provider model using that API's image format. Actual image processing
-still depends on whether the provider/model accepts image input. Kumo models
-remain local stock-prediction entries, with `/predict` and `/yoink` handled by
-the Kumo backend.
+still depends on whether the provider/model accepts image input. Reasoning can
+be enabled per provider model with a low, medium, or high level; returned thought
+text appears in an expandable block. Only the installed Kumo model selected in
+Settings is exposed in the chat picker. Kumo predictions and `/predict` and
+`/yoink` remain handled by the background local API.
 
 Provider keys, model selections, chats, and attachments stay in browser
 storage. Provider API calls are made directly from the browser, so an endpoint
@@ -66,14 +68,12 @@ The backend needs no new packages - stdlib only, and it reuses the existing
 
 ## Settings -> Kumo Models
 
-| Field | What it does |
-|---|---|
-| Local backend | URL of the local API (default `http://127.0.0.1:8000`), Test checks it |
-| Storage folder | TradingData root; creates `prices/ news/ earnings/ predictions/ logs/` |
-| App data folder | picks a real folder in this browser (Chromium) and saves a JSON snapshot of settings + chats |
-| Variant / Task | Small / Medium / Large / Relational, classification (up/down) or regression (price) |
-| Install folder | where the weights go; Install downloads from Hugging Face (public, no account) |
-| Quick prediction | ticker -> fetch prices, run Kumo, save the result; Check scoreboard verifies old calls |
+Choose an installed model to make it the only Kumo entry available in the chat
+model picker. The install selector downloads Small, Medium, Large, or Relational
+weights into the app's model directory; the local API and storage run in the
+background without separate backend controls in Settings. With Kumo selected,
+enter a ticker to run a prediction. `/predict TICKER` and `/yoink TICKER` remain
+available in chat as well.
 
 ## Chat commands
 

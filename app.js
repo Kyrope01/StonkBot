@@ -66,6 +66,9 @@ let attachments = [];
 let curMsgEl = null;
 let curMdEl = null;
 let curBuf = '';
+let curThoughtBuf = '';
+let curThoughtDetails = null;
+let curThoughtBody = null;
 let pendingEl = null;
 let renderQueued = false;
 let toastTimer = null;
@@ -352,7 +355,7 @@ function renderStoredMessages() {
   if (!chat) return;
   for (const m of chat.messages) {
     if (m.role === 'user') addUserBubble(m.text, (m.files || []).map((f) => f.name), false);
-    else addModelBubble(m.text, false);
+    else addModelBubble(m.text, m.thinking || '', false);
   }
   scrollChat();
 }
@@ -503,17 +506,21 @@ function buildProviderRequest(route, chat, currentFiles) {
   let url;
   let body;
 
+  const reasoningLevel = ['low', 'medium', 'high'].includes(route.reasoningLevel)
+    ? route.reasoningLevel : 'medium';
   if (format === 'anthropic') {
     url = endpoint(route.base, 'messages');
+    const thinkingBudget = { low: 1024, medium: 2048, high: 4096 }[reasoningLevel];
     body = {
       model: route.modelId,
-      max_tokens: 4096,
+      max_tokens: route.reasoning ? thinkingBudget + 2048 : 4096,
       stream: true,
       messages: history.map((message) => ({
         role: message.role === 'model' ? 'assistant' : 'user',
         content: anthropicContent(message)
       }))
     };
+    if (route.reasoning) body.thinking = { type: 'enabled', budget_tokens: thinkingBudget };
     if (systemPrompt) body.system = systemPrompt;
   } else if (format === 'gemini') {
     const query = route.apiKey ? '?alt=sse&key=' + encodeURIComponent(route.apiKey) : '?alt=sse';
@@ -525,11 +532,15 @@ function buildProviderRequest(route, chat, currentFiles) {
       }))
     };
     if (systemPrompt) body.systemInstruction = { parts: [{ text: systemPrompt }] };
+    if (route.reasoning) {
+      body.generationConfig = { thinkingConfig: { thinkingLevel: reasoningLevel.toUpperCase(), includeThoughts: true } };
+    }
   } else if (format === 'ollama') {
     url = endpoint(route.base, 'api/chat');
     const messages = history.map(ollamaMessage);
     if (systemPrompt) messages.unshift({ role: 'system', content: systemPrompt });
     body = { model: route.modelId, messages, stream: true };
+    if (route.reasoning) body.think = reasoningLevel;
   } else {
     url = endpoint(route.base, 'chat/completions');
     const messages = history.map((message) => ({
@@ -538,39 +549,49 @@ function buildProviderRequest(route, chat, currentFiles) {
     }));
     if (systemPrompt) messages.unshift({ role: 'system', content: systemPrompt });
     body = { model: route.modelId, messages, stream: true };
+    if (route.reasoning) body.reasoning_effort = reasoningLevel;
   }
 
   return { url, headers: requestHeaders(route, format), body, format };
 }
 
-function extractResponseText(format, payload) {
-  if (!payload || typeof payload !== 'object') return '';
+function contentText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) return content.map((part) => part && part.text || '').join('');
+  return '';
+}
+
+function extractResponseParts(format, payload) {
+  const result = { text: '', thinking: '' };
+  if (!payload || typeof payload !== 'object') return result;
   if (format === 'openai') {
-    const content = payload.choices && payload.choices[0] &&
-      ((payload.choices[0].delta && payload.choices[0].delta.content) ||
-       (payload.choices[0].message && payload.choices[0].message.content));
-    if (typeof content === 'string') return content;
-    if (Array.isArray(content)) return content.map((part) => part.text || '').join('');
-    return '';
-  }
-  if (format === 'anthropic') {
-    if (payload.type === 'content_block_delta' && payload.delta && payload.delta.type === 'text_delta') {
-      return payload.delta.text || '';
+    const choice = payload.choices && payload.choices[0];
+    const item = choice && (choice.delta || choice.message) || {};
+    result.text = contentText(item.content);
+    result.thinking = contentText(item.reasoning_content || item.reasoning || item.analysis);
+  } else if (format === 'anthropic') {
+    const delta = payload.delta || {};
+    if (payload.type === 'content_block_delta' && delta.type === 'text_delta') result.text = delta.text || '';
+    else if (payload.type === 'content_block_delta' && delta.type === 'thinking_delta') result.thinking = delta.thinking || '';
+    else if (Array.isArray(payload.content)) {
+      payload.content.forEach((part) => {
+        if (part.type === 'thinking') result.thinking += part.thinking || '';
+        else result.text += part.text || '';
+      });
     }
-    if (Array.isArray(payload.content)) {
-      return payload.content.map((part) => part.text || '').join('');
-    }
-    return '';
-  }
-  if (format === 'gemini') {
+  } else if (format === 'gemini') {
     const parts = payload.candidates && payload.candidates[0] && payload.candidates[0].content &&
       payload.candidates[0].content.parts;
-    return Array.isArray(parts) ? parts.map((part) => part.text || '').join('') : '';
+    (parts || []).forEach((part) => {
+      if (part.thought) result.thinking += part.text || '';
+      else result.text += part.text || '';
+    });
+  } else if (format === 'ollama') {
+    const message = payload.message || {};
+    result.text = message.content || payload.response || '';
+    result.thinking = message.thinking || payload.thinking || '';
   }
-  if (format === 'ollama') {
-    return (payload.message && payload.message.content) || payload.response || '';
-  }
-  return '';
+  return result;
 }
 
 function parseProviderError(body) {
@@ -580,7 +601,12 @@ function parseProviderError(body) {
   } catch { return body; }
 }
 
-async function consumeProviderResponse(response, format, onText) {
+async function consumeProviderResponse(response, format, onText, onThought) {
+  function accept(payload) {
+    const parts = extractResponseParts(format, payload);
+    if (parts.thinking && onThought) onThought(parts.thinking);
+    if (parts.text) onText(parts.text);
+  }
   const contentType = response.headers && response.headers.get ? response.headers.get('content-type') || '' : '';
   const isOllama = format === 'ollama';
   if (!response.body || !response.body.getReader ||
@@ -590,10 +616,10 @@ async function consumeProviderResponse(response, format, onText) {
     if (isOllama) {
       raw.split(/\r?\n/).forEach((line) => {
         if (!line.trim()) return;
-        try { onText(extractResponseText(format, JSON.parse(line))); } catch { /* skip malformed chunk */ }
+        try { accept(JSON.parse(line)); } catch { /* skip malformed chunk */ }
       });
     } else {
-      try { onText(extractResponseText(format, JSON.parse(raw))); }
+      try { accept(JSON.parse(raw)); }
       catch { throw new Error('The provider returned an unreadable response.'); }
     }
     return;
@@ -605,7 +631,7 @@ async function consumeProviderResponse(response, format, onText) {
   const handleData = (data) => {
     const value = data.trim();
     if (!value || value === '[DONE]') return;
-    try { onText(extractResponseText(format, JSON.parse(value))); }
+    try { accept(JSON.parse(value)); }
     catch (error) {
       if (error instanceof SyntaxError) return;
       throw error;
@@ -646,7 +672,7 @@ async function send() {
     return;
   }
   if (route.local) {
-    toast('Kumo models handle stock predictions. Enter a ticker or use /predict or /yoink.');
+    toast('Kumo is for stock predictions. Enter a ticker symbol to continue.');
     return;
   }
   if (!route.base) {
@@ -700,6 +726,8 @@ async function send() {
     }
     await consumeProviderResponse(response, request.format, (chunk) => {
       if (activeRequestController === controller) appendModelText(chunk);
+    }, (chunk) => {
+      if (activeRequestController === controller) appendThoughtText(chunk);
     });
     finalizeStreaming();
   } catch (error) {
@@ -745,7 +773,7 @@ function addUserBubble(text, fileNames, scroll) {
   if (scroll) scrollChat();
 }
 
-function addModelBubble(text, scroll) {
+function addModelBubble(text, thinking, scroll) {
   const wrap = document.createElement('div');
   wrap.className = 'msg assistant';
 
@@ -756,6 +784,7 @@ function addModelBubble(text, scroll) {
   const bubble = document.createElement('div');
   bubble.className = 'bubble';
 
+  if (thinking) bubble.appendChild(makeThinkingBlock(thinking, false));
   const md = document.createElement('div');
   md.className = 'md';
   renderMarkdown(md, text || '', true);
@@ -822,6 +851,36 @@ function ensureModelBubble() {
   curMsgEl = wrap;
   curMdEl = md;
   curBuf = '';
+  curThoughtBuf = '';
+  curThoughtDetails = null;
+  curThoughtBody = null;
+  scrollChat();
+}
+
+function makeThinkingBlock(text, open) {
+  const details = document.createElement('details');
+  details.className = 'thinking-block';
+  details.open = !!open;
+  const summary = document.createElement('summary');
+  summary.textContent = 'Thinking';
+  const body = document.createElement('div');
+  body.className = 'thinking-content';
+  body.textContent = text || '';
+  details.appendChild(summary);
+  details.appendChild(body);
+  return details;
+}
+
+function appendThoughtText(text) {
+  if (!text) return;
+  ensureModelBubble();
+  if (!curThoughtDetails) {
+    curThoughtDetails = makeThinkingBlock('', true);
+    curThoughtBody = curThoughtDetails.querySelector('.thinking-content');
+    curMsgEl.querySelector('.bubble').insertBefore(curThoughtDetails, curMdEl);
+  }
+  curThoughtBuf += text;
+  curThoughtBody.textContent = curThoughtBuf;
   scrollChat();
 }
 
@@ -848,29 +907,36 @@ function finalizeStreaming() {
   curMsgEl.querySelector('.bubble')?.classList.remove('streaming-cursor');
   if (curMdEl) renderMarkdown(curMdEl, curBuf, true);
 
+  if (curThoughtDetails) curThoughtDetails.open = false;
   const text = curBuf.trim();
+  const thinking = curThoughtBuf.trim();
   const wrap = curMsgEl;
   curMsgEl = null;
   curMdEl = null;
   curBuf = '';
+  curThoughtBuf = '';
+  curThoughtDetails = null;
+  curThoughtBody = null;
 
-  if (text) {
-    const bar = document.createElement('div');
-    bar.className = 'msg-actions';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.innerHTML = `${COPY_SVG} Copy`;
-    btn.onclick = () => {
-      navigator.clipboard.writeText(text);
-      btn.textContent = 'Copied!';
-      setTimeout(() => { btn.innerHTML = `${COPY_SVG} Copy`; }, 1500);
-    };
-    bar.appendChild(btn);
-    wrap.appendChild(bar);
+  if (text || thinking) {
+    if (text) {
+      const bar = document.createElement('div');
+      bar.className = 'msg-actions';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.innerHTML = `${COPY_SVG} Copy`;
+      btn.onclick = () => {
+        navigator.clipboard.writeText(text);
+        btn.textContent = 'Copied!';
+        setTimeout(() => { btn.innerHTML = `${COPY_SVG} Copy`; }, 1500);
+      };
+      bar.appendChild(btn);
+      wrap.appendChild(bar);
+    }
 
     const chat = activeChat();
     if (chat) {
-      chat.messages.push({ role: 'model', text });
+      chat.messages.push({ role: 'model', text, thinking });
       saveChats();
       renderChatList();
     }
@@ -887,7 +953,7 @@ function appendAssistantMessage(text) {
   chat.messages.push({ role: 'model', text: answer });
   if (chat.title === 'New chat') chat.title = answer.slice(0, 48);
   saveChats();
-  addModelBubble(answer, true);
+  addModelBubble(answer, '', true);
   renderChatList();
   setLayout();
 }
