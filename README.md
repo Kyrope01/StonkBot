@@ -1,7 +1,8 @@
 # StonkBot
 
-Paper-trading stock chat: a Gemini Live chat UI plus a local Kumo brain that
-predicts whether a ticker goes up on the next trading day. No real money.
+Paper-trading stock assistant with a local Kumo brain that predicts whether
+a ticker goes up on the next trading day. No AI provider is configured by
+default; add one from Settings -> AI Providers. No real money.
 
 ```
 index.html          the app (open it in the browser, or serve the folder)

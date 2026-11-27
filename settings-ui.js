@@ -1,8 +1,8 @@
 /* StonkBot settings: category navigation + AI provider manager (pure UI).
 
    - Renames the old "Connection" category to "AI Providers".
-   - Builds the live Gemini provider (bundle.js keeps owning apiKeyInput,
-     connectBtn and settingsStatus — their nodes are moved, not recreated).
+   - No provider is created by default; Google Gemini Live controls are attached
+     only if the user adds Google Gemini from the provider catalog.
    - Adds custom providers: name, API format, base URL, key, models,
      thinking levels, custom headers.
    - "Auto-fetch models" pulls model IDs from the provider's own endpoint.
@@ -118,7 +118,7 @@
     { id: 'anthropic', name: 'Anthropic', format: 'anthropic', base: 'https://api.anthropic.com/v1', mark: 'A' },
     { id: 'deepseek', name: 'DeepSeek', format: 'openai', base: 'https://api.deepseek.com/v1', mark: 'DS' },
     { id: 'openai', name: 'OpenAI', format: 'openai', base: 'https://api.openai.com/v1', mark: 'OA' },
-    { id: 'google', name: 'Google', format: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta', mark: 'G' },
+    { id: 'google', name: 'Google Gemini', format: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta', mark: 'G' },
     { id: 'openrouter', name: 'OpenRouter', format: 'openai', base: 'https://openrouter.ai/api/v1', mark: 'OR' },
     { id: 'vercel', name: 'Vercel AI Gateway', format: 'openai', base: 'https://ai-gateway.vercel.sh/v1', mark: 'V' }
   ];
@@ -188,15 +188,11 @@
     var raw = null;
     try { raw = JSON.parse(localStorage.getItem(LS_PROVIDERS) || 'null'); } catch (e) {}
     var list = raw && Array.isArray(raw.list) ? raw.list : [];
-    list = list.filter(function (p) { return p && p.id; });
-    var google = null;
-    list.forEach(function (p) { if (p.id === 'google') google = p; });
-    if (!google) {
-      google = { id: 'google', name: 'Google Gemini', format: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta', models: [] };
-      list.unshift(google);
-    }
+    // Remove the previous auto-created Google entry as well as its legacy
+    // model list. Providers now appear only after the user adds one.
+    list = list.filter(function (p) { return p && p.id && p.id !== 'google'; });
     list.forEach(function (p) {
-      p.builtin = p.id === 'google';
+      p.live = !!p.live;
       if (!Array.isArray(p.models)) p.models = [];
       p.models.forEach(function (m) {
         // Older versions showed every fetched model. Default legacy entries to
@@ -214,14 +210,14 @@
   }
 
   var store = loadStore();
-  var openId = 'google';
+  var openId = null;
 
   function saveStore() {
     try { localStorage.setItem(LS_PROVIDERS, JSON.stringify({ list: store })); } catch (e) {}
   }
 
   function providerSubtitle(p) {
-    return p.builtin ? 'Gemini Live · live stock chat' : formatLabel(p.format);
+    return p.live ? 'Gemini Live · live stock chat' : formatLabel(p.format);
   }
 
   /* ---------- cards ---------- */
@@ -229,6 +225,11 @@
   function renderProviders() {
     if (!listEl) return;
     listEl.textContent = '';
+    if (!store.length) {
+      listEl.appendChild(el('div', 'prov-empty',
+        'No providers yet. Use “+ Add AI Provider” to add one and fetch its model list.'));
+      return;
+    }
     store.forEach(function (p) {
       var card = buildCard(p);
       if (p.id === openId) card.classList.add('open');
@@ -250,7 +251,7 @@
     meta.appendChild(el('span', 'prov-sub', providerSubtitle(p)));
     var actions = el('span', 'prov-actions');
 
-    if (p.builtin) {
+    if (p.live) {
       var chip = el('span', 'prov-chip', 'Not connected');
       chip.id = 'googleProvChip';
       actions.appendChild(chip);
@@ -302,7 +303,7 @@
     save.type = 'button';
     save.addEventListener('click', function () {
       form.collect();
-      if (!p.builtin) p.key = form.keyValue();
+      if (!p.live) p.key = form.keyValue();
       saveStore();
       openId = p.id;
       renderProviders();
@@ -372,7 +373,7 @@
     var keyField = field('API key', 'Optional');
     var keyRow = el('div', 'prov-keyrow');
     var keyInput;
-    if (p.builtin) {
+    if (p.live) {
       keyInput = legacy.key;
     } else {
       keyInput = el('input', 'prov-input');
@@ -380,7 +381,7 @@
       keyInput.value = p.key || '';
     }
     keyInput.classList.add('prov-input');
-    keyInput.placeholder = p.builtin ? 'AIza...' : 'Enter an API key';
+    keyInput.placeholder = p.live ? 'AIza...' : 'Enter an API key';
     keyRow.appendChild(keyInput);
 
     var eye = el('button', 'prov-eye');
@@ -396,10 +397,10 @@
     keyField.appendChild(keyRow);
 
     var metaRow = el('div', 'prov-meta-row');
-    metaRow.appendChild(el('span', 'prov-hint', p.builtin
+    metaRow.appendChild(el('span', 'prov-hint', p.live
       ? 'Your Gemini key is stored in this browser only.'
       : 'Only needed when the endpoint requires authentication.'));
-    if (!p.builtin && p.key) {
+    if (!p.live && p.key) {
       var rm = el('button', 'prov-remove', 'Remove stored key');
       rm.type = 'button';
       rm.addEventListener('click', function () {
@@ -412,7 +413,7 @@
     keyField.appendChild(metaRow);
     node.appendChild(keyField);
 
-    if (p.builtin && legacy.status) {
+    if (p.live && legacy.status) {
       legacy.status.classList.add('prov-hint');
       node.appendChild(legacy.status);
     }
@@ -432,7 +433,7 @@
         p.name = nameInput.value.trim() || p.name;
         p.format = fmt.value;
         p.base = baseInput.value.trim().replace(/\/+$/, '');
-        if (!p.builtin) p.key = keyValue();
+        if (!p.live) p.key = keyValue();
         if (opts.onChange) opts.onChange();
         syncChatModels();
       }
@@ -838,6 +839,7 @@ function syncChatModels() { rebuildChatModels(); }
     var mark = entry ? entry.mark : 'CP';
     draft = {
       id: 'p' + Date.now().toString(36),
+      live: !!(entry && entry.id === 'google'),
       name: entry ? entry.name : '',
       format: entry ? entry.format : 'openai',
       base: entry ? entry.base : '',

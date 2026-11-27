@@ -1243,6 +1243,7 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 
 /* AI PROVIDERS */
 .prov-list { display: flex; flex-direction: column; gap: 10px; padding-top: 4px; }
+.prov-empty { padding: 20px 18px; border: 1px dashed #454647; border-radius: 12px; color: #9a9c9e; font-size: 13px; line-height: 1.55; text-align: center; }
 .prov-card { background: #2b2c2d; border-radius: 12px; overflow: hidden; border: 1px solid transparent; }
 .prov-card.open { border-color: #3a3b3c; }
 .prov-row { display: flex; align-items: center; gap: 12px; padding: 12px 14px; cursor: pointer; user-select: none; }
@@ -1574,7 +1575,7 @@ tr.in-chat .prov-model-id { color: #86efac; }
         </button>
         <div class="right-actions">
           <button class="auto-btn" id="autoBtn" type="button">
-            <span id="autoLabel">Extended Thinking</span>
+            <span id="autoLabel">No model</span>
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
           </button>
           <button class="mic-btn" id="micBtn" aria-label="Voice disabled" type="button">
@@ -1591,14 +1592,6 @@ tr.in-chat .prov-model-id { color: #86efac; }
       <button id="uploadBtn" type="button">📎&nbsp; Upload files</button>
     </div>
     <div class="menu" id="autoMenu">
-      <button class="sel" data-model="gemini-3.8-live-extended-thinking" type="button">
-        <span class="chk">✓</span>
-        <span>Extended Thinking</span>
-      </button>
-      <button data-model="gemini-3.8-live" type="button">
-        <span class="chk">✓</span>
-        <span>Live</span>
-      </button>
       <div id="thinkingMenuGroup">
         <div class="menu-sep"></div>
         <div class="sub-wrap" id="thinkingSubWrap">
@@ -1732,15 +1725,15 @@ tr.in-chat .prov-model-id { color: #86efac; }
       <section class="settings-panel" data-panel="assistant">
         <div class="field">
           <label for="systemPromptInput">System prompt</label>
-          <textarea id="systemPromptInput" rows="9" placeholder="Optional instructions for Gemini..."></textarea>
+          <textarea id="systemPromptInput" rows="9" placeholder="Optional instructions for the assistant..."></textarea>
           <div class="hint">Takes effect the next time you connect.</div>
         </div>
       </section>
 
       <section class="settings-panel" data-panel="about">
         <div class="about-card">
-          <p><strong>StonkBot</strong> is a live stock-prediction chat built on Gemini Live. It talks to the model directly over one persistent WebSocket — no middleman UI.</p>
-          <p>Your API key, chats and attachments stay in this browser. The only network calls go to Google's Gemini API.</p>
+          <p><strong>StonkBot</strong> is a paper-trading stock assistant with a local Kumo prediction engine. Add an AI provider in Settings to populate your model catalog; no provider is configured by default.</p>
+          <p>Provider keys, model selections, chats and attachments are stored in this browser. Provider model lists are fetched only after you add a provider.</p>
           <p class="about-dim">Background: one static green glow, GPU-composited, tuned for low-power machines.</p>
         </div>
       </section>
@@ -1748,8 +1741,8 @@ tr.in-chat .prov-model-id { color: #86efac; }
   </div>
 </div>
 
-<!-- Live-connection controls. settings-ui.js moves these nodes into the Google
-     provider card, so the Gemini Live connection keeps working unchanged. -->
+<!-- Legacy Gemini Live controls stay hidden until Google Gemini is added;
+     settings-ui.js moves these existing nodes into that user-added card. -->
 <div id="providerLegacySlots" hidden>
   <input id="apiKeyInput" type="password" placeholder="AIza..." autocomplete="off" />
   <button class="toggle-vis" id="toggleKeyVis" type="button">Show</button>
@@ -1769,7 +1762,7 @@ tr.in-chat .prov-model-id { color: #86efac; }
 <div id="dropOverlay">📎 Drop files to attach</div>
 
 <script src="bundle.js?v=34"></script>
-<script src="settings-ui.js?v=8"></script>
+<script src="settings-ui.js?v=9"></script>
 <script src="kumo-ui.js?v=3"></script>
 </body>
 </html>
