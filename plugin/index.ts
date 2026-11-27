@@ -422,11 +422,15 @@ export default Plugin.define({
 
     // Start the backend in the background so plugin load never blocks on it;
     // every tool calls ready() before hitting the API.
-    void ensureBackend(ctx.options).then((state) => {
-      if (!state.ok) {
-        console.error(`stonkbot: backend unavailable (${state.error}) — tools will report it until it starts`)
-      }
-    })
+    void ensureBackend(ctx.options)
+      .then((state) => {
+        if (!state.ok) {
+          console.error(`stonkbot: backend unavailable (${state.error}) — tools will report it until it starts`)
+        }
+      })
+      .catch((err) => {
+        console.error(`stonkbot: backend start failed: ${err?.message || err}`)
+      })
 
     return () => {
       if (child) {
