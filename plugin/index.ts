@@ -271,7 +271,7 @@ export default Plugin.define({
           additionalProperties: false,
         },
         options: { namespace: "stonkbot" },
-        execute: async (input: any) => {
+        execute: async (input: any, context: any) => {
           const ticker = String(input.ticker || "").trim() || "RELIANCE.NS"
           const fail = await ready("Data fetch", ctx.options, context.signal)
           if (fail) return { content: fail }
@@ -287,7 +287,7 @@ export default Plugin.define({
         description: "Compare past predictions with the real next-day close and update the scoreboard.",
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "stonkbot" },
-        execute: async () => {
+        execute: async (_input: any, context: any) => {
           const fail = await ready("Check", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
@@ -302,7 +302,7 @@ export default Plugin.define({
         description: "Show the stored prediction log with outcomes.",
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "stonkbot" },
-        execute: async () => {
+        execute: async (_input: any, context: any) => {
           const fail = await ready("Scoreboard", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
@@ -317,7 +317,7 @@ export default Plugin.define({
         description: "List the Kumo models installed on this PC.",
         input: { type: "object", properties: {}, additionalProperties: false },
         options: { namespace: "stonkbot" },
-        execute: async () => {
+        execute: async (_input: any, context: any) => {
           const fail = await ready("Model list", ctx.options, context.signal)
           if (fail) return { content: fail }
           try {
