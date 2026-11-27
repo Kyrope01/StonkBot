@@ -1039,6 +1039,7 @@ function initModelPicker() {
   if (settingsBtn) settingsBtn.addEventListener('click', function () { show('providers'); });
 
   renderProviders();
+  saveStore(); // persist removal of the former default Gemini provider
   updateChips();
   syncChatModels();
   initModelPicker();
