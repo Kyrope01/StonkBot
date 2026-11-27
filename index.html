@@ -1333,9 +1333,58 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 .prov-tile:hover { background: #2b2c2d; border-color: #454647; }
 .prov-tile svg { width: 15px; height: 15px; flex: 0 0 auto; }
 .prov-tile-arrow { margin-left: auto; color: #9a9c9e; display: flex; }
+.prov-tile-arrow svg { width: 14px; height: 14px; }
+.prov-custom svg { width: 15px; height: 15px; flex: 0 0 auto; }
 .prov-custom { display: flex; align-items: center; gap: 9px; width: 100%; margin-top: 8px; background: #1f2021; border: 1px solid #353637; border-radius: 10px; padding: 11px 12px; color: #e3e3e3; font-size: 13px; text-align: left; }
 .prov-custom:hover { background: #2b2c2d; border-color: #454647; }
 .prov-add-btn { flex: 0 0 auto; padding: 8px 14px; font-size: 12.5px; }
+
+/* CHAT MODEL PICKER (replaces hard-coded Gemini list) */
+.sel-model {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  background: transparent;
+  border: none;
+  color: #d3d4d5;
+  text-align: left;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  cursor: pointer;
+  user-select: none;
+}
+.sel-model:hover { background: #2c2d2e; color: #fff; }
+.sel-model.sel { background: #3a3b3c; color: #fff; }
+.sel-model .chk { color: #86efac; font-size: 13px; flex: 0 0 auto; }
+.sel-model .sel-name { flex: 1; min-width: 0; }
+.sel-model .sel-reason { font-size: 11.5px; color: #c9cacc; background: #1f2021; border: 1px solid #3a3b3c; padding: 2px 8px; border-radius: 999px; flex: 0 0 auto; }
+.sel-model .sel-reason.local { color: #86efac; border-color: #2f6b3f; }
+.sel-model .sel-provider { font-size: 11px; color: #8b8d90; flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 110px; }
+.picker-empty { padding: 10px 14px; font-size: 12.5px; color: #9a9c9e; }
+
+/* provider model checklist */
+.prov-models-list { max-height: 280px; overflow-y: auto; border: 1px solid #26272a; border-radius: 10px; }
+.prov-models-list .prov-table { margin: 0; }
+.prov-models-list thead th { position: sticky; top: 0; background: #131416; z-index: 1; }
+.prov-model-id { font-size: 12.5px; color: #e8e9ea; display: inline-block; max-width: 340px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; }
+tr.in-chat .prov-model-id { color: #86efac; }
+.prov-count { font-size: 11.5px; color: #86efac; margin-left: 8px; font-weight: 600; }
+
+/* KUMO MODELS */
+.kumo-card { padding: 16px 18px; }
+.kumo-section { display: flex; flex-direction: column; gap: 10px; padding-bottom: 16px; border-bottom: 1px solid #38393a; }
+.kumo-section:last-child { border-bottom: none; padding-bottom: 0; }
+.kumo-section .prov-hint code { background: #1f2021; padding: 1px 6px; border-radius: 5px; font-size: 11.5px; color: #c9cacc; }
+.kumo-tree { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #9a9c9e; }
+.kumo-tree:empty { display: none; }
+.kumo-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 10px; background: #232425; border: 1px solid #353637; border-radius: 8px; }
+.kumo-row b { color: #d3d4d5; font-weight: 600; }
+.kumo-ok { color: #86efac; }
+.kumo-bad { color: #f28b82; }
+.kumo-muted { color: #9a9c9e; }
+.kumo-prob { font-variant-numeric: tabular-nums; }
 
 @media (max-width: 760px) {
   .settings-screen { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
@@ -1355,6 +1404,12 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
   .settings-content { padding: 0 18px 36px; }
   .settings-topbar { height: 50px; }
   .settings-topbar .x-close { top: 10px; }
+  .prov-grid2 { grid-template-columns: 1fr; }
+  .prov-modal { padding: 12px; }
+  .prov-dialog { max-height: 90vh; }
+  .prov-models { overflow-x: auto; }
+  .prov-table th:nth-child(3), .prov-table td:nth-child(3) { white-space: nowrap; }
+  .prov-head-actions .btn { padding: 7px 11px; font-size: 12px; }
 }
 
 .palette { align-items: start; padding-top: 12vh; }
@@ -1588,6 +1643,10 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/></svg>
         <span>Assistant</span>
       </button>
+      <button class="settings-cat" data-cat="kumo" type="button">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="7" width="10" height="10" rx="2"/><path d="M10 2v3M14 2v3M10 19v3M14 19v3M2 10h3M2 14h3M19 10h3M19 14h3"/></svg>
+        <span>Kumo Models</span>
+      </button>
 
       <div class="settings-sep"></div>
 
@@ -1609,6 +1668,65 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 
       <section class="settings-panel active" data-panel="providers">
         <div class="prov-list" id="providerList"></div>
+      </section>
+
+      <section class="settings-panel" data-panel="kumo">
+        <div class="prov-card kumo-card">
+          <div class="prov-form">
+            <div class="kumo-section">
+              <div class="prov-models-head">
+                <h4>Install Kumo model</h4>
+                <span class="prov-chip" id="kumoInstallChip">Not installed</span>
+              </div>
+              <p class="prov-hint">Kumo runs predictions locally on this PC (CPU only, no GPU). Default variant: Tabular Large.</p>
+              <div class="prov-grid2">
+                <div class="prov-field">
+                  <label for="kumoVariant">Variant</label>
+                  <select class="prov-select" id="kumoVariant">
+                    <option value="large">Kumo Tabular Large (~214M, 855 MB) — default</option>
+                    <option value="medium">Kumo Tabular Medium (~61M, 246 MB)</option>
+                    <option value="small">Kumo Tabular Small (~27M, 110 MB)</option>
+                    <option value="relational">Kumo Relational (~31M, 120 MB)</option>
+                  </select>
+                </div>
+                <div class="prov-field">
+                  <label>Install folder</label>
+                  <div class="prov-keyrow">
+                    <input class="prov-input" id="kumoModelsDir" placeholder="~/StonkBot/models" />
+                    <button class="prov-fetch" id="kumoInstallBtn" type="button">Install</button>
+                  </div>
+                </div>
+              </div>
+              <p class="prov-hint" id="kumoInstallInfo">Weights download from Hugging Face (public, no account).</p>
+              <div id="kumoInstalledList"></div>
+            </div>
+
+            <div class="kumo-section">
+              <div class="prov-models-head"><h4>Use an existing folder on this PC</h4></div>
+              <p class="prov-hint">StonkBot keeps everything under one folder:
+                <code>models/</code>, <code>data/</code> (prices/news/earnings),
+                <code>predictions/</code>, <code>logs/</code>.</p>
+              <div id="kumoFolderList"></div>
+              <p class="prov-hint" id="kumoStorageInfo" style="margin-top:8px;"></p>
+            </div>
+
+            <div class="kumo-section">
+              <div class="prov-models-head"><h4>Backend + chat commands</h4></div>
+              <div class="prov-keyrow">
+                <input class="prov-input" id="kumoBackendUrl" placeholder="http://127.0.0.1:8000" />
+                <button class="prov-fetch" id="kumoTestBackend" type="button">Test backend</button>
+              </div>
+              <p class="prov-hint" id="kumoBackendInfo">Start the backend with <code>~/kumo-env/bin/python backend/server.py --port 8000</code>.</p>
+              <div class="prov-keyrow">
+                <input class="prov-input" id="kumoTicker" placeholder="RELIANCE.NS" />
+                <button class="prov-fetch" id="kumoPredictBtn" type="button">Predict</button>
+                <button class="prov-fetch" id="kumoCheckBtn" type="button">Check scoreboard</button>
+              </div>
+              <p class="prov-hint" id="kumoPredictInfo">Chat commands: <code>/predict RELIANCE.NS</code>, <code>/yoink RELIANCE.NS</code></p>
+              <div class="kumo-tree" id="kumoScoreboard"></div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section class="settings-panel" data-panel="assistant">
@@ -1651,6 +1769,7 @@ textarea#input::placeholder { color: var(--ink-muted); opacity: 1; }
 <div id="dropOverlay">📎 Drop files to attach</div>
 
 <script src="bundle.js?v=34"></script>
-<script src="settings-ui.js?v=2"></script>
+<script src="settings-ui.js?v=6"></script>
+<script src="kumo-ui.js?v=2"></script>
 </body>
 </html>
