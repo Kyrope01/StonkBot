@@ -286,6 +286,69 @@ function ensureAgentFile() {
   }
 }
 
+/* ---------------- calculator (the Calculator Rule) ----------------
+     The agent may never do arithmetic in its head; this is the tool it uses.
+     Only digits and math operators are accepted — no code execution. */
+const CALC_CHARS = /^[0-9+\-*/%().,\s]+$/
+function calcExpression(expr: string): number {
+  const src = String(expr || "").replace(/[, ]+/g, "").replace(/(\d)\s*%\s*/g, "($1/100)")
+  if (!src || !CALC_CHARS.test(src)) throw new Error("only numbers and + - * / % ( ) are allowed")
+  // Recursive descent parser: expr -> term (('+'|'-') term)*
+  let i = 0
+  function peek() { return src[i] }
+  function eat() { return src[i++] }
+  function parseExpr(): number {
+    let v = parseTerm()
+    while (peek() === "+" || peek() === "-") {
+      const op = eat()
+      const r = parseTerm()
+      v = op === "+" ? v + r : v - r
+    }
+    return v
+  }
+  function parseTerm(): number {
+    let v = parseUnary()
+    while (peek() === "*" || peek() === "/") {
+      const op = eat()
+      const r = parseUnary()
+      if (op === "*") v *= r
+      else {
+        if (r === 0) throw new Error("division by zero")
+        v /= r
+      }
+    }
+    return v
+  }
+  function parseUnary(): number {
+    if (peek() === "-") { eat(); return -parseUnary() }
+    if (peek() === "+") { eat(); return parseUnary() }
+    return parseAtom()
+  }
+  function parseAtom(): number {
+    if (peek() === "(") {
+      eat()
+      const v = parseExpr()
+      if (peek() !== ")") throw new Error("missing )")
+      eat()
+      return v
+    }
+    const start = i
+    while (peek() >= "0" && peek() <= "9") eat()
+    if (peek() === ".") { eat(); while (peek() >= "0" && peek() <= "9") eat() }
+    if (i === start) throw new Error(`unexpected '${peek() ?? "end"}'`)
+    return parseFloat(src.slice(start, i))
+  }
+  const v = parseExpr()
+  if (i !== src.length) throw new Error(`unexpected '${src[i]}'`)
+  return v
+}
+
+function stonkbotCalc(expr: string): string {
+  const value = calcExpression(expr)
+  const rounded = Math.round(value * 1e10) / 1e10
+  return `${String(expr).trim()} = ${rounded}`
+}
+
 /* ---------------- plugin ---------------- */
 
 export default Plugin.define({
@@ -319,6 +382,27 @@ export default Plugin.define({
             return { content: await predict(ticker, context.signal) }
           } catch (err: any) {
             return { content: `Prediction failed for ${ticker}: ${err.message}` }
+          }
+        },
+      })
+      editor.add({
+        name: "calc",
+        description:
+          "Calculator for ANY arithmetic (percent change, averages, P/E, close_change, vol_change...). The agent must never do math in its head. Show its result, never your own. Input: the expression, e.g. (105 - 100) / 100 * 100.",
+        input: {
+          type: "object",
+          properties: {
+            expression: { type: "string", description: "Math expression with numbers and + - * / % ( )" },
+          },
+          required: ["expression"],
+          additionalProperties: false,
+        },
+        options: { namespace: "stonkbot" },
+        execute: async (input: any) => {
+          try {
+            return { content: stonkbotCalc(String(input.expression || "")) }
+          } catch (err: any) {
+            return { content: `calc failed: ${err.message}` }
           }
         },
       })

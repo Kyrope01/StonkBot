@@ -8,7 +8,7 @@ money, no broker, no lookahead.
 ## Install on another PC
 
 ```sh
-opencode plugin add 'github:Kyrope01/StonkBot#StonkBot::path:plugin'
+opencode plugin add 'github:Kyrope01/StonkBot#main::path:plugin'
 ```
 
 The plugin installs its own agent file (`~/.config/opencode/agents/StonkBot.md`)
@@ -20,7 +20,7 @@ Two things the other PC needs:
    `torch`, `structured-data-models`, and `huggingface_hub`. Create it as
    `~/kumo-env` (the default the plugin looks for), or point the plugin at any
    interpreter with an options entry in the global `opencode.json(c)`:
-   `{ "package": "github:Kyrope01/StonkBot#StonkBot::path:plugin", "options": { "python": "/abs/path/to/python" } }`
+   `{ "package": "github:Kyrope01/StonkBot#main::path:plugin", "options": { "python": "/abs/path/to/python" } }`
 2. **Kumo weights** (~110 MB for Small) download on first prediction via the
    `stonkbot_install_model` tool — the agent handles it automatically.
 
@@ -31,8 +31,8 @@ near-black skin.
 
 | Piece | Where it lives | What it does |
 |---|---|---|
-| StonkBot agent | `~/.config/opencode/agents/StonkBot.md` | Switch with `/agents`, `Ctrl+X A`, or `Shift+Tab`. Carries the full StonkBot system prompt. |
-| Tools | this plugin (`index.ts`) | `stonkbot_predict`, `stonkbot_yoink`, `stonkbot_check`, `stonkbot_scoreboard`, `stonkbot_models`, `stonkbot_install_model` |
+| StonkBot agent | `~/.config/opencode/agents/StonkBot.md` (self-installed on first load) | Switch with `/agents`, `Ctrl+X A`, or `Shift+Tab`. Carries the full StonkBot system prompt. May write files only inside `~/StonkBot/` and `~/stonkbot-workspace/`; shell is disabled. |
+| Tools | this plugin (`index.ts`) | `stonkbot_predict`, `stonkbot_yoink`, `stonkbot_check`, `stonkbot_scoreboard`, `stonkbot_models`, `stonkbot_install_model`, `stonkbot_calc` (the agent's calculator - it never does arithmetic in its head) |
 | Commands | this plugin | `/predict <ticker>`, `/yoink <ticker>`, `/check`, `/scoreboard`, `/models` |
 | Desktop theme | `gui/src/gui.tsx` | Settings → Appearance → Theme → **StonkBot** (green on near-black). Pick it once; the plugin keeps it listed. |
 | Side panel | `gui/src/gui.tsx` | "StonkBot" tab: scoreboard, last prediction, buttons to predict/check. |
