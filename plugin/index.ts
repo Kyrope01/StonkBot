@@ -7,7 +7,7 @@
    - Registers /predict, /yoink, /check, /scoreboard, /models commands.
 */
 import { spawn } from "node:child_process"
-import { existsSync, mkdirSync, openSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, openSync } from "node:fs"
 import { homedir, tmpdir } from "node:os"
 import path from "node:path"
 import { Plugin } from "@opencode/plugin"
@@ -265,11 +265,33 @@ async function installModel(variant: string, task: string, signal?: AbortSignal)
   throw new Error("install timed out")
 }
 
+/* ---------------- agent self-install ----------------
+     The agent registers from ~/.config/opencode/agents/StonkBot.md; a fresh
+     machine needs that file, so the plugin installs its own copy (never
+     overwriting a user-edited version). */
+function ensureAgentFile() {
+  const dir = path.join(import.meta.dirname, "agents")
+  const src = path.join(dir, "StonkBot.md")
+  const agentsDir = path.join(homedir(), ".config", "opencode", "agents")
+  const dst = path.join(agentsDir, "StonkBot.md")
+  if (!existsSync(src)) return
+  try {
+    if (!existsSync(dst)) {
+      mkdirSync(agentsDir, { recursive: true })
+      copyFileSync(src, dst)
+      console.error("stonkbot: installed the StonkBot agent file")
+    }
+  } catch (err: any) {
+    console.error(`stonkbot: could not install the agent file: ${err?.message || err}`)
+  }
+}
+
 /* ---------------- plugin ---------------- */
 
 export default Plugin.define({
   id: "stonkbot",
   async setup(ctx) {
+    ensureAgentFile()
     await ctx.tool.transform((editor) => {
       editor.namespace({
         name: "stonkbot",
