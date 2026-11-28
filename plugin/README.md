@@ -8,7 +8,7 @@ money, no broker, no lookahead.
 ## Install on another PC
 
 ```sh
-opencode plugin add 'github:Kyrope01/StonkBot#main::path:plugin'
+opencode plugin add 'github:Kyrope01/StonkBot#StonkBot::path:plugin'
 ```
 
 The plugin installs its own agent file (`~/.config/opencode/agents/StonkBot.md`)
@@ -20,7 +20,7 @@ Two things the other PC needs:
    `torch`, `structured-data-models`, and `huggingface_hub`. Create it as
    `~/kumo-env` (the default the plugin looks for), or point the plugin at any
    interpreter with an options entry in the global `opencode.json(c)`:
-   `{ "package": "github:Kyrope01/StonkBot#main::path:plugin", "options": { "python": "/abs/path/to/python" } }`
+   `{ "package": "github:Kyrope01/StonkBot#StonkBot::path:plugin", "options": { "python": "/abs/path/to/python" } }`
 2. **Kumo weights** (~110 MB for Small) download on first prediction via the
    `stonkbot_install_model` tool — the agent handles it automatically.
 

@@ -5,7 +5,7 @@ An OpenCode plugin that turns OpenCode into a stock-research assistant with a lo
 Install on any PC:
 
 ```sh
-opencode plugin add 'github:Kyrope01/StonkBot#main::path:plugin'
+opencode plugin add 'github:Kyrope01/StonkBot#StonkBot::path:plugin'
 ```
 
 Everything lives in [`plugin/`](plugin/) — see [`plugin/README.md`](plugin/README.md) for full documentation.
